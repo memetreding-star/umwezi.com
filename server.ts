@@ -697,8 +697,6 @@ export async function createApp() {
   const app = express();
   app.set('trust proxy', 1);
   const isProd = process.env.NODE_ENV === 'production';
-  const port = process.env.PORT || 3000;
-
   app.use('/api/auth', express.json({ limit: '16kb' }));
 
   app.post('/api/auth/login', async (req: Request, res: ExpressResponse) => {
