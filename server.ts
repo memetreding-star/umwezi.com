@@ -755,7 +755,7 @@ async function startServer() {
               error?: { message?: string };
             };
             const fbMsg = errBody?.error?.message || '';
-            if (fbMsg.includes('OPERATION_NOT_ALLOWED')) {
+            if (fbMsg.includes('OPERATION_NOT_ALLOWED') || fbMsg.includes('PASSWORD_LOGIN_DISABLED')) {
               res.status(400).json({
                 code: 'operation_not_allowed',
                 error: 'Email/Password sign-in must be enabled in Firebase Authentication.',
@@ -832,6 +832,13 @@ async function startServer() {
       }
 
       if (!emailToVerify) {
+        if (parsed.kind === 'phone') {
+          res.status(404).json({
+            code: 'phone_not_registered',
+            error: 'No account is registered with that Rwanda phone number.',
+          });
+          return;
+        }
         res.status(401).json({
           code: 'invalid_credential',
           error: 'Invalid email, phone number, or password.',
@@ -839,30 +846,47 @@ async function startServer() {
         return;
       }
 
-      const verifyResp = await fetch(
-        `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(
-          firebaseConfig.apiKey
-        )}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: emailToVerify,
-            password,
-            returnSecureToken: false,
-          }),
-        }
-      );
+      let verifyResp: Response;
+      try {
+        verifyResp = await fetch(
+          `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(
+            firebaseConfig.apiKey
+          )}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: emailToVerify,
+              password,
+              returnSecureToken: false,
+            }),
+          }
+        );
+      } catch (upstreamErr) {
+        console.error('Auth login upstream fetch error:', upstreamErr);
+        res.status(503).json({
+          code: 'auth_server_unavailable',
+          error: 'The authentication server is temporarily unavailable.',
+        });
+        return;
+      }
 
       if (!verifyResp.ok) {
         const errBody = (await verifyResp.json().catch(() => ({}))) as {
           error?: { message?: string };
         };
         const fbMsg = errBody?.error?.message || '';
-        if (fbMsg.includes('OPERATION_NOT_ALLOWED')) {
+        if (fbMsg.includes('OPERATION_NOT_ALLOWED') || fbMsg.includes('PASSWORD_LOGIN_DISABLED')) {
           res.status(400).json({
             code: 'operation_not_allowed',
             error: 'Email/Password sign-in must be enabled in Firebase Authentication.',
+          });
+          return;
+        }
+        if (fbMsg.includes('CONFIGURATION_NOT_FOUND') || fbMsg.includes('API_KEY_INVALID')) {
+          res.status(500).json({
+            code: 'auth/configuration-not-found',
+            error: 'Authentication is not configured properly for this environment.',
           });
           return;
         }
@@ -880,6 +904,20 @@ async function startServer() {
           });
           return;
         }
+        if (fbMsg.includes('EMAIL_NOT_FOUND') || fbMsg.includes('USER_NOT_FOUND')) {
+          res.status(401).json({
+            code: 'account_not_found',
+            error: 'No registered account was found for those credentials.',
+          });
+          return;
+        }
+        if (fbMsg.includes('INVALID_PASSWORD')) {
+          res.status(401).json({
+            code: 'wrong_password',
+            error: 'Incorrect password.',
+          });
+          return;
+        }
         res.status(401).json({
           code: 'invalid_credential',
           error: 'Invalid email, phone number, or password.',
@@ -890,8 +928,16 @@ async function startServer() {
       res.status(200).json({ email: emailToVerify });
     } catch (err) {
       console.error('Auth login error:', err);
-      res.status(500).json({
-        code: 'server_error',
+      const isNetworkErr =
+        err instanceof TypeError ||
+        (typeof err === 'object' &&
+          err !== null &&
+          'code' in err &&
+          ['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT'].includes(
+            String((err as { code?: unknown }).code || '')
+          ));
+      res.status(isNetworkErr ? 503 : 500).json({
+        code: isNetworkErr ? 'auth_server_unavailable' : 'server_error',
         error: 'Unable to process login request right now.',
       });
     }
@@ -1154,32 +1200,71 @@ async function startServer() {
           parsed.kind === 'email' ? parsed.normalized : await resolveEmailFromPhone(parsed.normalized);
       }
 
+      if (!emailToReset && parsed.kind === 'phone') {
+        res.status(404).json({
+          code: 'phone_not_registered',
+          error: 'No account is registered with that Rwanda phone number.',
+        });
+        return;
+      }
+
       if (emailToReset) {
         const origin = resolvePublicOrigin(req);
-        const oobResp = await fetch(
-          `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${encodeURIComponent(
-            firebaseConfig.apiKey
-          )}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              requestType: 'PASSWORD_RESET',
-              email: emailToReset,
-              continueUrl: `${origin}/reset-password`,
-            }),
-          }
-        );
+        let oobResp: Response;
+        try {
+          oobResp = await fetch(
+            `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${encodeURIComponent(
+              firebaseConfig.apiKey
+            )}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                requestType: 'PASSWORD_RESET',
+                email: emailToReset,
+                continueUrl: `${origin}/reset-password`,
+              }),
+            }
+          );
+        } catch (upstreamErr) {
+          console.error('Auth forgot-password upstream fetch error:', upstreamErr);
+          res.status(503).json({
+            code: 'auth_server_unavailable',
+            error: 'The authentication server is temporarily unavailable.',
+          });
+          return;
+        }
 
         if (!oobResp.ok) {
           const errBody = (await oobResp.json().catch(() => ({}))) as {
             error?: { message?: string };
           };
           const fbMsg = errBody?.error?.message || '';
-          if (fbMsg.includes('OPERATION_NOT_ALLOWED')) {
+          if (fbMsg.includes('OPERATION_NOT_ALLOWED') || fbMsg.includes('PASSWORD_LOGIN_DISABLED')) {
             res.status(400).json({
               code: 'operation_not_allowed',
               error: 'Email/Password sign-in must be enabled in Firebase Authentication.',
+            });
+            return;
+          }
+          if (fbMsg.includes('TOO_MANY_ATTEMPTS_TRY_LATER')) {
+            res.status(429).json({
+              code: 'too_many_requests',
+              error: 'Too many requests. Please wait a few minutes and try again.',
+            });
+            return;
+          }
+          if (fbMsg.includes('UNAUTHORIZED_CONTINUE_URI') || fbMsg.includes('INVALID_CONTINUE_URI')) {
+            res.status(400).json({
+              code: 'unauthorized_domain',
+              error: 'This domain is not yet authorized in Firebase Authentication.',
+            });
+            return;
+          }
+          if (!fbMsg.includes('EMAIL_NOT_FOUND') && !fbMsg.includes('USER_NOT_FOUND')) {
+            res.status(502).json({
+              code: 'reset_failed',
+              error: 'Unable to send the password reset email right now.',
             });
             return;
           }
@@ -1192,8 +1277,16 @@ async function startServer() {
       });
     } catch (err) {
       console.error('Auth forgot-password error:', err);
-      res.status(500).json({
-        code: 'server_error',
+      const isNetworkErr =
+        err instanceof TypeError ||
+        (typeof err === 'object' &&
+          err !== null &&
+          'code' in err &&
+          ['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT'].includes(
+            String((err as { code?: unknown }).code || '')
+          ));
+      res.status(isNetworkErr ? 503 : 500).json({
+        code: isNetworkErr ? 'auth_server_unavailable' : 'server_error',
         error: 'Unable to process password reset right now.',
       });
     }

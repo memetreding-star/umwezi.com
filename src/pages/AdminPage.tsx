@@ -46,6 +46,13 @@ import {
   syncPhoneLookupEntry,
 } from '@/src/lib/phoneAuth';
 import { verifyAndSyncUserAccount } from '@/src/lib/authProfile';
+import {
+  getPostLoginRoute,
+  isAuthCancelledCode,
+  mapAuthErrorToKey,
+  sanitizeRedirectPath,
+} from '@/src/lib/authClient';
+import { resolveLoginIdentifierForClient } from '@/src/lib/authFallback';
 import { logActivity } from '@/src/lib/services';
 import { PasswordStrengthChecklist } from './auth/AuthSplitShell';
 import loginHeroImg from '@/src/assets/images/login_hero_rwanda_1796632813316.jpg';
@@ -170,11 +177,7 @@ export function AdminPage({ initialMode = 'login' }: { initialMode?: AuthMode })
 
       const params = new URLSearchParams(location.search);
       const saveOppId = params.get('save')?.trim();
-      const rawRedirect = params.get('redirect')?.trim();
-      const safeRedirect =
-        rawRedirect && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')
-          ? rawRedirect
-          : null;
+      const safeRedirect = sanitizeRedirectPath(params.get('redirect'));
 
       if (saveOppId && verification.profile.status === 'active') {
         try {
@@ -192,11 +195,8 @@ export function AdminPage({ initialMode = 'login' }: { initialMode?: AuthMode })
 
       if (verification.isStaff) {
         logActivity('auth', 'login', `Signed in via ${methodLabel}`).catch(() => {});
-        navigate(safeRedirect || '/admin', { replace: true });
-      } else {
-        const userTarget = safeRedirect && !safeRedirect.startsWith('/admin') ? safeRedirect : '/';
-        navigate(userTarget, { replace: true });
       }
+      navigate(getPostLoginRoute(verification.profile.role, safeRedirect), { replace: true });
       return true;
     },
     [location.search, navigate]
@@ -217,9 +217,13 @@ export function AdminPage({ initialMode = 'login' }: { initialMode?: AuthMode })
         await routeAuthenticatedUser(u, 'Session');
       } catch (err) {
         console.error('Auth verification check error:', err);
+        const fbCode =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code || '')
+            : '';
         await auth.signOut().catch(() => {});
         if (mounted) {
-          setErrorKey('auth.signInFailed');
+          setErrorKey(mapAuthErrorToKey(fbCode));
         }
       } finally {
         if (mounted) setLoading(false);
@@ -230,43 +234,6 @@ export function AdminPage({ initialMode = 'login' }: { initialMode?: AuthMode })
       unsubscribe();
     };
   }, [routeAuthenticatedUser]);
-
-  const mapAuthErrorToKey = (code?: string): string => {
-    switch (code) {
-      case 'auth/invalid-credential':
-      case 'auth/wrong-password':
-      case 'auth/user-not-found':
-      case 'invalid_credential':
-        return 'auth.invalidCredentials';
-      case 'auth/invalid-email':
-      case 'invalid_identifier':
-        return 'auth.invalidIdentifierErr';
-      case 'password_required':
-        return 'auth.passwordRequired';
-      case 'account_pending':
-        return 'auth.pendingErr';
-      case 'auth/user-disabled':
-      case 'user_disabled':
-      case 'account_suspended':
-        return 'auth.suspendedErr';
-      case 'auth/too-many-requests':
-      case 'too_many_requests':
-        return 'auth.tooManyAttempts';
-      case 'auth/operation-not-allowed':
-      case 'operation_not_allowed':
-        return 'auth.emailProviderDisabled';
-      case 'auth/email-already-in-use':
-        return 'auth.emailAlreadyUsed';
-      case 'auth/weak-password':
-        return 'auth.strongPasswordRequired';
-      case 'auth/popup-blocked':
-        return 'auth.popupBlocked';
-      case 'auth/popup-closed-by-user':
-        return 'auth.popupClosed';
-      default:
-        return 'auth.signInFailed';
-    }
-  };
 
   const handlePasswordLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -290,53 +257,25 @@ export function AdminPage({ initialMode = 'login' }: { initialMode?: AuthMode })
         rememberMe ? browserLocalPersistence : browserSessionPersistence
       );
 
-      let emailToSignIn = '';
-      try {
-        const resp = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ identifier: classified.value, password }),
+      const resolution = await resolveLoginIdentifierForClient(classified, password);
+      if (resolution.kind === 'setup_required') {
+        navigate(`/create-password?token=${encodeURIComponent(resolution.setupToken)}`, {
+          state: {
+            setupToken: resolution.setupToken,
+            maskedEmail: resolution.maskedEmail,
+            maskedPhone: resolution.maskedPhone,
+            identifier: classified.value,
+          },
         });
-        const data = (await resp.json().catch(() => ({}))) as {
-          email?: string;
-          code?: string;
-          error?: string;
-          requiresPasswordSetup?: boolean;
-          setupToken?: string;
-          maskedEmail?: string;
-          maskedPhone?: string;
-        };
-
-        if (resp.ok && data.requiresPasswordSetup && data.setupToken) {
-          navigate(`/create-password?token=${encodeURIComponent(data.setupToken)}`, {
-            state: {
-              setupToken: data.setupToken,
-              maskedEmail: data.maskedEmail,
-              maskedPhone: data.maskedPhone,
-              identifier: classified.value,
-            },
-          });
-          return;
-        }
-
-        if (resp.ok && data.email) {
-          emailToSignIn = data.email;
-        } else if (resp.status >= 500 && classified.kind === 'email' && password) {
-          // Graceful fallback only for transient server errors when signing in with email + password
-          emailToSignIn = classified.value;
-        } else {
-          setErrorKey(mapAuthErrorToKey(data.code));
-          return;
-        }
-      } catch (networkErr) {
-        if (classified.kind === 'email' && password) {
-          emailToSignIn = classified.value;
-        } else {
-          throw networkErr;
-        }
+        return;
       }
 
-      const cred = await signInWithEmailAndPassword(auth, emailToSignIn, password);
+      if (resolution.kind === 'error') {
+        setErrorKey(mapAuthErrorToKey(resolution.code));
+        return;
+      }
+
+      const cred = await signInWithEmailAndPassword(auth, resolution.email, password);
       await routeAuthenticatedUser(
         cred.user,
         classified.kind === 'phone' ? 'Phone & Password' : 'Email & Password'
@@ -344,10 +283,12 @@ export function AdminPage({ initialMode = 'login' }: { initialMode?: AuthMode })
     } catch (err: unknown) {
       const fbCode =
         typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: string }).code)
+          ? String((err as { code?: unknown }).code || '')
           : '';
       if (fbCode) {
         setErrorKey(mapAuthErrorToKey(fbCode));
+      } else if (err instanceof TypeError) {
+        setErrorKey('auth.networkError');
       } else {
         setErrorKey('auth.signInFailed');
       }
@@ -366,32 +307,27 @@ export function AdminPage({ initialMode = 'login' }: { initialMode?: AuthMode })
     setResendingVerify(true);
     manualAuthFlowRef.current = true;
     try {
-      let emailToSignIn = classified.value;
-      if (classified.kind === 'phone') {
-        const resp = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ identifier: classified.value, password }),
-        });
-        const data = (await resp.json().catch(() => ({}))) as { email?: string; code?: string };
-        if (!resp.ok || !data.email) {
-          setErrorKey(mapAuthErrorToKey(data.code));
-          return;
-        }
-        emailToSignIn = data.email;
+      const resolution = await resolveLoginIdentifierForClient(classified, password);
+      if (resolution.kind !== 'sign_in') {
+        setErrorKey(
+          resolution.kind === 'error'
+            ? mapAuthErrorToKey(resolution.code)
+            : 'auth.setupNeedsServer'
+        );
+        return;
       }
-      const cred = await signInWithEmailAndPassword(auth, emailToSignIn, password);
+      const cred = await signInWithEmailAndPassword(auth, resolution.email, password);
       await sendEmailVerification(cred.user);
       await auth.signOut().catch(() => {});
       clearAlerts();
       setSuccessKey('auth.verificationResent');
-      setSuccessEmailHint(emailToSignIn);
+      setSuccessEmailHint(resolution.email);
     } catch (err: unknown) {
       const fbCode =
         typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: string }).code)
+          ? String((err as { code?: unknown }).code || '')
           : '';
-      setErrorKey(fbCode ? mapAuthErrorToKey(fbCode) : 'auth.signInFailed');
+      setErrorKey(mapAuthErrorToKey(fbCode));
     } finally {
       manualAuthFlowRef.current = false;
       setResendingVerify(false);
@@ -412,10 +348,15 @@ export function AdminPage({ initialMode = 'login' }: { initialMode?: AuthMode })
     } catch (err: unknown) {
       const fbCode =
         typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: string }).code)
+          ? String((err as { code?: unknown }).code || '')
           : '';
+      if (isAuthCancelledCode(fbCode)) {
+        return;
+      }
       if (fbCode) {
         setErrorKey(mapAuthErrorToKey(fbCode));
+      } else if (err instanceof TypeError) {
+        setErrorKey('auth.networkError');
       } else if (err instanceof Error && err.message) {
         setRawError(err.message);
       } else {

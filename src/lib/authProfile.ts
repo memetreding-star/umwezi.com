@@ -15,6 +15,7 @@ import {
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { AdminUser } from '../types';
 import { syncAccountStatusIndex, syncPhoneLookupEntry } from './phoneAuth';
+import { needsBootstrapSuperAdminPromotion } from './authClient';
 
 export const BOOTSTRAP_SUPER_ADMIN_EMAIL = 'memetreding@gmail.com';
 export const STAFF_ROLES: AdminUser['role'][] = ['super_admin', 'admin', 'editor', 'content_manager'];
@@ -184,7 +185,7 @@ export async function verifyAndSyncUserAccount(
     const data = userDoc.data() as Omit<AdminUser, 'id'>;
 
     // Check if an admin pre-provisioned a separate doc with the same verified email
-    if (data.role === 'user' && data.status !== 'suspended') {
+    if (!isBootstrapAdmin && data.role === 'user' && data.status !== 'suspended') {
       let preSnap;
       try {
         preSnap = await getDocs(
@@ -257,11 +258,23 @@ export async function verifyAndSyncUserAccount(
       }
     }
 
-    if (data.status === 'suspended') {
-      return { ok: false, reason: 'suspended' };
-    }
-    if (data.status === 'pending') {
-      return { ok: false, reason: 'pending' };
+    const promoteBootstrap =
+      isBootstrapAdmin &&
+      needsBootstrapSuperAdminPromotion(BOOTSTRAP_SUPER_ADMIN_EMAIL, {
+        email: cleanEmail,
+        role: data.role,
+        status: data.status,
+        canDelete: data.canDelete,
+        canManageUsers: data.canManageUsers,
+      });
+
+    if (!promoteBootstrap) {
+      if (data.status === 'suspended') {
+        return { ok: false, reason: 'suspended' };
+      }
+      if (data.status === 'pending') {
+        return { ok: false, reason: 'pending' };
+      }
     }
 
     const shouldCompleteSetup =
@@ -269,6 +282,15 @@ export async function verifyAndSyncUserAccount(
     const nextUpdate: Record<string, unknown> = {};
     if (isNewSession) {
       nextUpdate.lastLoginAt = nowIso;
+    }
+    if (promoteBootstrap) {
+      nextUpdate.email = cleanEmail.slice(0, 150);
+      nextUpdate.role = 'super_admin';
+      nextUpdate.status = 'active';
+      nextUpdate.canDelete = true;
+      nextUpdate.canManageUsers = true;
+      nextUpdate.assignedModules = [];
+      nextUpdate.updatedAt = nowIso;
     }
     if (shouldCompleteSetup) {
       nextUpdate.passwordSetupCompleted = true;
@@ -279,12 +301,28 @@ export async function verifyAndSyncUserAccount(
     }
 
     if (Object.keys(nextUpdate).length > 0) {
-      await updateDoc(userDocRef, nextUpdate).catch(() => {});
+      try {
+        await updateDoc(userDocRef, nextUpdate);
+      } catch (err) {
+        if (promoteBootstrap) {
+          handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
+        }
+      }
     }
 
     profile = {
       id: user.uid,
       ...data,
+      ...(promoteBootstrap
+        ? {
+            email: cleanEmail.slice(0, 150),
+            role: 'super_admin' as const,
+            status: 'active' as const,
+            canDelete: true,
+            canManageUsers: true,
+            assignedModules: [],
+          }
+        : {}),
       passwordSetupCompleted: true,
       ...(nextUpdate.passwordUpdatedAt ? { passwordUpdatedAt: String(nextUpdate.passwordUpdatedAt) } : {}),
       lastLoginAt: isNewSession ? nowIso : data.lastLoginAt,

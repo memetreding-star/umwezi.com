@@ -14,6 +14,9 @@ import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '@/src/lib/firebase';
 import { useLanguage } from '@/src/lib/LanguageContext';
 import { verifyAndSyncUserAccount } from '@/src/lib/authProfile';
+import { getPostLoginRoute, mapAuthErrorToKey } from '@/src/lib/authClient';
+import { requestPasswordResetForClient } from '@/src/lib/authFallback';
+import { classifyLoginIdentifier } from '@/src/lib/phoneAuth';
 import { saveOpportunityForUser } from '@/src/lib/UserAuthContext';
 import { logActivity } from '@/src/lib/services';
 import { Opportunity } from '@/src/types';
@@ -120,11 +123,8 @@ export function VerifyIdentityPage() {
       logActivity('auth', 'first_time_setup', 'Completed first-time password setup and verified email').catch(
         () => {}
       );
-      navigate(safeRedirect || '/admin', { replace: true });
-    } else {
-      const userTarget = safeRedirect && !safeRedirect.startsWith('/admin') ? safeRedirect : '/';
-      navigate(userTarget, { replace: true });
     }
+    navigate(getPostLoginRoute(verification.profile.role, safeRedirect), { replace: true });
     return true;
   }, [navigate, state?.passwordUpdatedAt, state?.redirect, state?.saveOppId]);
 
@@ -218,23 +218,24 @@ export function VerifyIdentityPage() {
 
   const handleResendResetLink = async () => {
     if (cooldown > 0 || !identifier) return;
+    const classified = classifyLoginIdentifier(identifier);
+    if (classified.kind === 'empty' || classified.kind === 'invalid') {
+      setErrorKey('auth.invalidIdentifierErr');
+      return;
+    }
     setErrorKey('');
     setStatusKey('');
     setResending(true);
     try {
-      const resp = await fetch('/api/auth/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier }),
-      });
-      if (!resp.ok) {
-        setErrorKey('auth.tooManyAttempts');
+      const result = await requestPasswordResetForClient(classified);
+      if (result.kind === 'error') {
+        setErrorKey(mapAuthErrorToKey(result.code, 'auth.resetFailed'));
         return;
       }
       setStatusKey('auth.resetResentSuccess');
       setCooldown(45);
     } catch {
-      setErrorKey('auth.signInFailed');
+      setErrorKey('auth.resetFailed');
     } finally {
       setResending(false);
     }

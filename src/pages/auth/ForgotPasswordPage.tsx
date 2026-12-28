@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { AlertCircle, Mail, Phone, Send, User } from 'lucide-react';
 import { useLanguage } from '@/src/lib/LanguageContext';
 import { classifyLoginIdentifier, isLikelyPhoneInput } from '@/src/lib/phoneAuth';
+import { mapAuthErrorToKey } from '@/src/lib/authClient';
+import { requestPasswordResetForClient } from '@/src/lib/authFallback';
 import { AuthSplitShell } from './AuthSplitShell';
 
 export function ForgotPasswordPage() {
@@ -31,41 +33,19 @@ export function ForgotPasswordPage() {
 
     setSubmitting(true);
     try {
-      const resp = await fetch('/api/auth/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: classified.value }),
-      });
-      const data = (await resp.json().catch(() => ({}))) as {
-        code?: string;
-        sent?: boolean;
-        setupToken?: string;
-        maskedEmail?: string;
-        maskedPhone?: string;
-      };
-
-      if (!resp.ok) {
-        if (data.code === 'account_suspended') {
-          setErrorKey('auth.suspendedErr');
-        } else if (data.code === 'operation_not_allowed') {
-          setErrorKey('auth.emailProviderDisabled');
-        } else if (data.code === 'too_many_requests') {
-          setErrorKey('auth.tooManyAttempts');
-        } else if (data.code === 'invalid_identifier') {
-          setErrorKey('auth.invalidIdentifierErr');
-        } else {
-          setErrorKey('auth.signInFailed');
-        }
+      const result = await requestPasswordResetForClient(classified);
+      if (result.kind === 'error') {
+        setErrorKey(mapAuthErrorToKey(result.code, 'auth.resetFailed'));
         return;
       }
 
-      if (data.code === 'needs_first_time_setup' && data.setupToken) {
-        navigate(`/create-password?token=${encodeURIComponent(data.setupToken)}`, {
+      if (result.kind === 'setup_required') {
+        navigate(`/create-password?token=${encodeURIComponent(result.setupToken)}`, {
           replace: true,
           state: {
-            setupToken: data.setupToken,
-            maskedEmail: data.maskedEmail,
-            maskedPhone: data.maskedPhone,
+            setupToken: result.setupToken,
+            maskedEmail: result.maskedEmail,
+            maskedPhone: result.maskedPhone,
           },
         });
         return;
@@ -75,11 +55,11 @@ export function ForgotPasswordPage() {
         replace: false,
         state: {
           identifier: classified.value,
-          maskedEmail: data.maskedEmail || '',
+          maskedEmail: result.maskedEmail || '',
         },
       });
     } catch {
-      setErrorKey('auth.signInFailed');
+      setErrorKey('auth.resetFailed');
     } finally {
       setSubmitting(false);
     }
