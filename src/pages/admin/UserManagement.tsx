@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { db, auth, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { collection, getDocs, addDoc, doc, updateDoc } from 'firebase/firestore';
 import { AdminUser } from '../../types';
+import { sendPasswordResetEmail } from 'firebase/auth';
 import {
   ShieldAlert,
   Trash2,
@@ -21,6 +22,8 @@ import {
   Send,
   Copy,
   Check,
+  Download,
+  Eye,
 } from 'lucide-react';
 import {
   cleanupDeletedUsersRelatedData,
@@ -32,6 +35,7 @@ import { cn, extractErrorMessage } from '../../lib/utils';
 import { DeleteConfirmModal } from '../../components/admin/DeleteConfirmModal';
 import { BulkActionBar, ActionFeedbackBanner, FeedbackState } from '../../components/admin/BulkActionBar';
 import { ImageUploadField } from '../../components/admin/ImageUploadField';
+import { UserDetailDrawer } from '../../components/admin/UserDetailDrawer';
 import { useLanguage } from '../../lib/LanguageContext';
 import { translateRole, translateStatus, translateModuleLabel } from '../../lib/i18n';
 import { useAdminAuth } from './AdminLayout';
@@ -48,12 +52,23 @@ import {
   syncAccountStatusIndex,
   syncPhoneLookupEntry,
 } from '../../lib/phoneAuth';
+import { isApiFallbackStatus } from '../../lib/authClient';
+import { requestPasswordResetForClient } from '../../lib/authFallback';
+import {
+  buildUsersCsv,
+  computeUserSummaryCounts,
+  filterAndSortUsers,
+  getUserProtectionReasonKey,
+  isUserPasswordSetupDone,
+  PasswordFilterOption,
+  PRIMARY_SUPER_ADMIN_EMAIL,
+  UserSortOption,
+} from '../../lib/userManagement';
 
 const MODULE_CHOICES = ['News', 'Jobs', 'Scholarships', 'Tenders'] as const;
 const ALL_ROLES: AdminUser['role'][] = ['super_admin', 'admin', 'editor', 'content_manager', 'user'];
 const ALL_STATUSES: AdminUser['status'][] = ['active', 'pending', 'suspended'];
 const PAGE_SIZE = 10;
-const PRIMARY_SUPER_ADMIN_EMAIL = 'memetreding@gmail.com';
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface UserFormState {
@@ -97,12 +112,16 @@ export function UserManagement() {
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [passwordFilter, setPasswordFilter] = useState<PasswordFilterOption>('all');
+  const [sortBy, setSortBy] = useState<UserSortOption>('newest');
   const [currentPage, setCurrentPage] = useState(1);
 
-  // Selection & Deletion
+  // Selection, Bulk Status & Deletion
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkUpdating, setBulkUpdating] = useState(false);
+  const [detailUser, setDetailUser] = useState<AdminUser | null>(null);
 
   // Add / Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -111,8 +130,9 @@ export function UserManagement() {
   const [formError, setFormError] = useState<string | null>(null);
   const [savingUser, setSavingUser] = useState(false);
 
-  // First-Time Setup Invitation Modal State
+  // First-Time Setup Invitation & Password Reset State
   const [invitingUserId, setInvitingUserId] = useState<string | null>(null);
+  const [resettingUserId, setResettingUserId] = useState<string | null>(null);
   const [inviteDialog, setInviteDialog] = useState<{
     name: string;
     email: string;
@@ -121,15 +141,7 @@ export function UserManagement() {
   } | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
 
-  const isPasswordSetupDone = (user: AdminUser): boolean => {
-    if (typeof user.passwordSetupCompleted === 'boolean') {
-      return user.passwordSetupCompleted;
-    }
-    if ((user.email || '').trim().toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL) {
-      return true;
-    }
-    return Boolean(user.lastLoginAt || user.linkedFromId);
-  };
+  const isPasswordSetupDone = (user: AdminUser): boolean => isUserPasswordSetupDone(user);
 
   const fetchUsers = async () => {
     if (!hasAccess) {
@@ -140,31 +152,8 @@ export function UserManagement() {
     try {
       const snap = await getDocs(collection(db, 'users'));
       const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as AdminUser));
-      list.sort((a, b) => {
-        const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-        if (bTime !== aTime) return bTime - aTime;
-        return (a.displayName || a.email || '').localeCompare(b.displayName || b.email || '');
-      });
       setUsers(list);
-      // Backfill phoneLookup and accountStatusIndex for existing users
-      Promise.all(
-        list
-          .filter((u) => Boolean(u.email))
-          .map((u) =>
-            Promise.all([
-              u.phoneNumber ? syncPhoneLookupEntry(u.phoneNumber, u.email, u.id).catch(() => {}) : Promise.resolve(),
-              syncAccountStatusIndex({
-                userId: u.id,
-                email: u.email,
-                phoneNumber: u.phoneNumber,
-                status: u.status,
-                role: u.role,
-                passwordSetupCompleted: isPasswordSetupDone(u),
-              }).catch(() => {}),
-            ])
-          )
-      ).catch(() => {});
+      setDetailUser((prev) => (prev ? list.find((u) => u.id === prev.id) || null : null));
     } catch (e) {
       console.error(e);
       setFeedback({ type: 'error', messageKey: 'admin.users.loadErr' });
@@ -180,39 +169,56 @@ export function UserManagement() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, roleFilter, statusFilter]);
+  }, [searchTerm, roleFilter, statusFilter, passwordFilter, sortBy]);
+
+  useEffect(() => {
+    if (!modalOpen && !inviteDialog) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (inviteDialog) setInviteDialog(null);
+      else if (modalOpen && !savingUser) {
+        setModalOpen(false);
+        setEditingUser(null);
+        setFormError(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modalOpen, inviteDialog, savingUser]);
 
   const activeSuperAdmins = useMemo(
     () => users.filter((u) => u.role === 'super_admin' && u.status === 'active'),
     [users]
   );
 
-  const statusCounts = useMemo(
-    () => ({
-      total: users.length,
-      active: users.filter((u) => u.status === 'active').length,
-      pending: users.filter((u) => u.status === 'pending').length,
-      suspended: users.filter((u) => u.status === 'suspended').length,
-    }),
-    [users]
+  const statusCounts = useMemo(() => computeUserSummaryCounts(users), [users]);
+
+  const filteredUsers = useMemo(
+    () =>
+      filterAndSortUsers(users, {
+        searchTerm,
+        roleFilter,
+        statusFilter,
+        passwordFilter,
+        sortBy,
+      }),
+    [users, searchTerm, roleFilter, statusFilter, passwordFilter, sortBy]
   );
 
-  const filteredUsers = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    return users.filter((user) => {
-      if (roleFilter !== 'all' && user.role !== roleFilter) return false;
-      if (statusFilter !== 'all' && user.status !== statusFilter) return false;
-      if (q) {
-        const name = (user.displayName || '').toLowerCase();
-        const email = (user.email || '').toLowerCase();
-        const phone = (user.phoneNumber || '').toLowerCase();
-        if (!name.includes(q) && !email.includes(q) && !phone.includes(q)) {
-          return false;
-        }
-      }
-      return true;
-    });
-  }, [users, searchTerm, roleFilter, statusFilter]);
+  const hasActiveFilters =
+    Boolean(searchTerm.trim()) ||
+    roleFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    passwordFilter !== 'all' ||
+    sortBy !== 'newest';
+
+  const clearAllFilters = () => {
+    setSearchTerm('');
+    setRoleFilter('all');
+    setStatusFilter('all');
+    setPasswordFilter('all');
+    setSortBy('newest');
+  };
 
   const totalPages = Math.max(1, Math.ceil(filteredUsers.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -221,21 +227,13 @@ export function UserManagement() {
     [filteredUsers, safePage]
   );
 
-  const getProtectionReasonKey = (user: AdminUser): string | null => {
-    if (user.id === auth.currentUser?.uid) {
-      return 'admin.users.cannotDeleteSelf';
-    }
-    if ((user.email || '').toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL) {
-      return 'admin.users.protectedPrimary';
-    }
-    if (user.role === 'super_admin' && user.status === 'active' && activeSuperAdmins.length <= 1) {
-      return 'admin.users.cannotDeleteLastSuper';
-    }
-    if (!canModifyTargetUser(userProfile, user)) {
-      return 'admin.users.superAdminOnlyHint';
-    }
-    return null;
-  };
+  const getProtectionReasonKey = (user: AdminUser): string | null =>
+    getUserProtectionReasonKey(
+      user,
+      auth.currentUser?.uid,
+      activeSuperAdmins.length,
+      canModifyTargetUser(userProfile, user)
+    );
 
   const getProtectionReason = (user: AdminUser): string | null => {
     const key = getProtectionReasonKey(user);
@@ -633,31 +631,69 @@ export function UserManagement() {
 
     setInvitingUserId(user.id);
     try {
-      const idToken = await current.getIdToken();
-      const resp = await fetch('/api/auth/create-invite-token', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          targetUserId: user.id,
-          targetEmail: user.email,
-          targetPhone: user.phoneNumber || '',
-          targetStatus: user.status,
-        }),
-      });
-      const data = (await resp.json().catch(() => ({}))) as {
-        token?: string;
-        expiresAt?: string;
-        code?: string;
-      };
-      if (!resp.ok || !data.token) {
-        setFeedback({ type: 'error', messageKey: 'admin.users.inviteFail' });
+      const nowIso = new Date().toISOString();
+      let useDirectEmailFallback = false;
+      let tokenData: { token?: string; expiresAt?: string; code?: string } = {};
+
+      try {
+        const idToken = await current.getIdToken();
+        const resp = await fetch('/api/auth/create-invite-token', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            targetUserId: user.id,
+            targetEmail: user.email,
+            targetPhone: user.phoneNumber || '',
+            targetStatus: user.status,
+          }),
+        });
+        if (isApiFallbackStatus(resp.status, resp.headers.get('content-type'))) {
+          useDirectEmailFallback = true;
+        } else {
+          tokenData = (await resp.json().catch(() => ({}))) as typeof tokenData;
+          if (!resp.ok || !tokenData.token) {
+            setFeedback({ type: 'error', messageKey: 'admin.users.inviteFail' });
+            return;
+          }
+        }
+      } catch {
+        useDirectEmailFallback = true;
+      }
+
+      if (useDirectEmailFallback) {
+        await sendPasswordResetEmail(auth, user.email, {
+          url: `${window.location.origin}/reset-password`,
+        });
+        await updateDoc(doc(db, 'users', user.id), {
+          setupInviteSentAt: nowIso,
+          updatedAt: nowIso,
+        }).catch(() => {});
+        await syncAccountStatusIndex({
+          userId: user.id,
+          email: user.email,
+          phoneNumber: user.phoneNumber,
+          status: user.status,
+          role: user.role,
+          passwordSetupCompleted: false,
+        }).catch(() => {});
+        await logActivity(
+          'users',
+          'invite',
+          `Sent password setup email to ${user.displayName || user.email}`,
+          user.id
+        );
+        setFeedback({
+          type: 'success',
+          messageKey: 'admin.users.inviteResetEmailSentMsg',
+          messageParams: { email: user.email },
+        });
+        await fetchUsers();
         return;
       }
 
-      const nowIso = new Date().toISOString();
       await updateDoc(doc(db, 'users', user.id), {
         setupInviteSentAt: nowIso,
         updatedAt: nowIso,
@@ -679,13 +715,15 @@ export function UserManagement() {
         user.id
       );
 
-      const inviteUrl = `${window.location.origin}/create-password?token=${encodeURIComponent(data.token)}`;
+      const inviteUrl = `${window.location.origin}/create-password?token=${encodeURIComponent(
+        tokenData.token || ''
+      )}`;
       setCopiedInvite(false);
       setInviteDialog({
         name: user.displayName || user.email,
         email: user.email,
         inviteUrl,
-        expiresAt: data.expiresAt || nowIso,
+        expiresAt: tokenData.expiresAt || nowIso,
       });
       setFeedback({
         type: 'success',
@@ -698,6 +736,118 @@ export function UserManagement() {
     } finally {
       setInvitingUserId(null);
     }
+  };
+
+  const handleSendPasswordReset = async (user: AdminUser) => {
+    if (!canModifyTargetUser(userProfile, user)) {
+      setFeedback({ type: 'error', messageKey: 'admin.users.superAdminOnlyHint' });
+      return;
+    }
+    if (!user.email || user.status === 'suspended') return;
+    setResettingUserId(user.id);
+    try {
+      const result = await requestPasswordResetForClient({
+        kind: 'email',
+        value: user.email.trim().toLowerCase(),
+      });
+      if (result.kind === 'error') {
+        setFeedback({ type: 'error', messageKey: 'admin.users.resetPasswordFail' });
+        return;
+      }
+      await logActivity(
+        'users',
+        'invite',
+        `Sent password reset link to ${user.email}`,
+        user.id
+      );
+      setFeedback({
+        type: 'success',
+        messageKey: 'admin.users.resetPasswordSentMsg',
+        messageParams: { email: user.email },
+      });
+    } catch {
+      setFeedback({ type: 'error', messageKey: 'admin.users.resetPasswordFail' });
+    } finally {
+      setResettingUserId(null);
+    }
+  };
+
+  const handleBulkStatusChange = async (nextStatus: 'active' | 'suspended') => {
+    const targets = users.filter(
+      (u) =>
+        selectedIds.has(u.id) &&
+        canModifyTargetUser(userProfile, u) &&
+        u.id !== auth.currentUser?.uid &&
+        (u.email || '').trim().toLowerCase() !== PRIMARY_SUPER_ADMIN_EMAIL &&
+        u.status !== nextStatus
+    );
+    if (targets.length === 0) {
+      setFeedback({ type: 'error', messageKey: 'admin.users.allProtectedErr' });
+      return;
+    }
+    setBulkUpdating(true);
+    try {
+      const nowIso = new Date().toISOString();
+      let succeeded = 0;
+      for (const u of targets) {
+        try {
+          await updateDoc(doc(db, 'users', u.id), {
+            status: nextStatus,
+            updatedAt: nowIso,
+          });
+          await syncAccountStatusIndex({
+            userId: u.id,
+            email: u.email,
+            phoneNumber: u.phoneNumber,
+            status: nextStatus,
+            role: u.role,
+            passwordSetupCompleted: isPasswordSetupDone(u),
+          }).catch(() => {});
+          succeeded += 1;
+        } catch {
+          // Continue updating remaining selected users
+        }
+      }
+      if (succeeded > 0) {
+        await logActivity(
+          'users',
+          'edit',
+          `Bulk updated ${succeeded} user account(s) to ${nextStatus}`
+        );
+      }
+      setFeedback({
+        type: succeeded === targets.length ? 'success' : succeeded > 0 ? 'warning' : 'error',
+        messageKey: succeeded > 0 ? 'admin.users.bulkStatusUpdatedMsg' : 'admin.users.bulkStatusFail',
+        messageParams: { count: formatNumber(succeeded) },
+      });
+      setSelectedIds(new Set());
+      await fetchUsers();
+    } finally {
+      setBulkUpdating(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (filteredUsers.length === 0) {
+      setFeedback({ type: 'warning', messageKey: 'admin.users.exportEmptyErr' });
+      return;
+    }
+    const csv = buildUsersCsv(filteredUsers);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `umwezi-users-${dateStamp}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setFeedback({
+      type: 'success',
+      messageKey: 'admin.users.exportSuccessMsg',
+      messageParams: { count: formatNumber(filteredUsers.length) },
+    });
   };
 
   const handleConfirmDelete = async (reason?: string) => {
@@ -911,29 +1061,48 @@ export function UserManagement() {
           <p className="text-sm sm:text-base text-slate-500 mt-1">{t('admin.users.subtitle')}</p>
         </div>
 
-        <button
-          type="button"
-          onClick={openAddModal}
-          className="min-h-[44px] px-5 py-2.5 bg-[#083D91] hover:bg-[#07366D] text-white rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 shadow-lg shadow-blue-900/15 transition-all active:scale-95 shrink-0 cursor-pointer"
-        >
-          <UserPlus size={18} />
-          {t('admin.users.addUserBtn')}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={fetchUsers}
+            disabled={loading}
+            className="min-h-[44px] px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+          >
+            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
+            {t('admin.users.refreshBtn')}
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="min-h-[44px] px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+          >
+            <Download size={15} />
+            {t('admin.users.exportCsvBtn')}
+          </button>
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="min-h-[44px] px-5 py-2.5 bg-[#083D91] hover:bg-[#07366D] text-white rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 shadow-lg shadow-blue-900/15 transition-all active:scale-95 shrink-0 cursor-pointer"
+          >
+            <UserPlus size={18} />
+            {t('admin.users.addUserBtn')}
+          </button>
+        </div>
       </div>
 
-      {/* Status Summary Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {/* Status & Role Summary Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
         <button
           type="button"
-          onClick={() => setStatusFilter('all')}
+          onClick={clearAllFilters}
           className={cn(
             'text-left p-3.5 rounded-2xl border transition-all cursor-pointer',
-            statusFilter === 'all'
+            statusFilter === 'all' && roleFilter === 'all' && passwordFilter === 'all'
               ? 'bg-[#083D91] text-white border-[#083D91] shadow-md'
               : 'bg-white text-slate-700 border-slate-200/80 hover:border-[#083D91]/40'
           )}
         >
-          <span className={cn('text-[11px] font-bold uppercase tracking-wider block', statusFilter === 'all' ? 'text-blue-100' : 'text-slate-400')}>
+          <span className={cn('text-[11px] font-bold uppercase tracking-wider block', statusFilter === 'all' && roleFilter === 'all' && passwordFilter === 'all' ? 'text-blue-100' : 'text-slate-400')}>
             {t('common.all')}
           </span>
           <span className="text-xl font-extrabold mt-0.5 block">{formatNumber(statusCounts.total)}</span>
@@ -983,91 +1152,190 @@ export function UserManagement() {
           </span>
           <span className="text-xl font-extrabold mt-0.5 block">{formatNumber(statusCounts.suspended)}</span>
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setRoleFilter((prev) => (prev === 'staff' ? 'all' : 'staff'));
+            setStatusFilter('all');
+          }}
+          className={cn(
+            'text-left p-3.5 rounded-2xl border transition-all cursor-pointer',
+            roleFilter === 'staff'
+              ? 'bg-[#102B4E] text-white border-[#102B4E] shadow-md'
+              : 'bg-white text-slate-700 border-slate-200/80 hover:border-[#102B4E]/40'
+          )}
+        >
+          <span className={cn('text-[11px] font-bold uppercase tracking-wider block', roleFilter === 'staff' ? 'text-slate-200' : 'text-[#083D91]')}>
+            {t('admin.users.kpiStaff')}
+          </span>
+          <span className="text-xl font-extrabold mt-0.5 block">{formatNumber(statusCounts.staff)}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setPasswordFilter((prev) => (prev === 'pending_setup' ? 'all' : 'pending_setup'));
+            setStatusFilter('active');
+          }}
+          className={cn(
+            'text-left p-3.5 rounded-2xl border transition-all cursor-pointer',
+            passwordFilter === 'pending_setup'
+              ? 'bg-teal-600 text-white border-teal-600 shadow-md'
+              : 'bg-white text-slate-700 border-slate-200/80 hover:border-teal-300'
+          )}
+        >
+          <span className={cn('text-[11px] font-bold uppercase tracking-wider block', passwordFilter === 'pending_setup' ? 'text-teal-100' : 'text-teal-700')}>
+            {t('admin.users.kpiNeedsSetup')}
+          </span>
+          <span className="text-xl font-extrabold mt-0.5 block">{formatNumber(statusCounts.needsSetup)}</span>
+        </button>
       </div>
 
       <ActionFeedbackBanner feedback={feedback} onDismiss={() => setFeedback(null)} />
 
       {/* Search & Filters */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col md:flex-row gap-3">
-        <div className="relative flex-1 min-w-0">
-          <Search
-            size={18}
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-            aria-hidden="true"
-          />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder={t('admin.users.searchPlaceholder')}
-            className="w-full min-h-[42px] pl-10 pr-9 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#083D91]"
-          />
-          {searchTerm && (
+      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm space-y-3">
+        <div className="flex flex-col xl:flex-row gap-3">
+          <div className="relative flex-1 min-w-0">
+            <Search
+              size={18}
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder={t('admin.users.searchPlaceholder')}
+              className="w-full min-h-[42px] pl-10 pr-9 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#083D91]"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                aria-label={t('common.clear')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 xl:w-[680px] shrink-0">
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              aria-label={t('admin.users.colRole')}
+              className="min-h-[42px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:border-[#083D91]"
+            >
+              <option value="all">{t('admin.users.filterRoleAll')}</option>
+              <option value="staff">{t('admin.users.filterRoleStaff')}</option>
+              {ALL_ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {translateRole(language, r)}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label={t('admin.users.colStatus')}
+              className="min-h-[42px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:border-[#083D91]"
+            >
+              <option value="all">{t('admin.users.filterStatusAll')}</option>
+              {ALL_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {translateStatus(language, s)}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={passwordFilter}
+              onChange={(e) => setPasswordFilter(e.target.value as PasswordFilterOption)}
+              aria-label={t('admin.users.colPasswordStatus')}
+              className="min-h-[42px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:border-[#083D91]"
+            >
+              <option value="all">{t('admin.users.filterPwdAll')}</option>
+              <option value="created">{t('admin.users.filterPwdCreated')}</option>
+              <option value="pending_setup">{t('admin.users.filterPwdPending')}</option>
+            </select>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as UserSortOption)}
+              aria-label={t('admin.users.sortNewest')}
+              className="min-h-[42px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:border-[#083D91]"
+            >
+              <option value="newest">{t('admin.users.sortNewest')}</option>
+              <option value="oldest">{t('admin.users.sortOldest')}</option>
+              <option value="name">{t('admin.users.sortName')}</option>
+              <option value="last_login">{t('admin.users.sortLastLogin')}</option>
+            </select>
+          </div>
+        </div>
+
+        {hasActiveFilters && (
+          <div className="flex items-center justify-end">
             <button
               type="button"
-              onClick={() => setSearchTerm('')}
-              aria-label={t('common.clear')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+              onClick={clearAllFilters}
+              className="text-xs font-bold text-[#083D91] hover:underline inline-flex items-center gap-1 cursor-pointer"
             >
-              <X size={15} />
+              <X size={13} />
+              {t('admin.users.clearFiltersBtn')}
             </button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:w-[380px] shrink-0">
-          <select
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            aria-label={t('admin.users.colRole')}
-            className="min-h-[42px] px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:border-[#083D91]"
-          >
-            <option value="all">{t('admin.users.filterRoleAll')}</option>
-            {ALL_ROLES.map((r) => (
-              <option key={r} value={r}>
-                {translateRole(language, r)}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            aria-label={t('admin.users.colStatus')}
-            className="min-h-[42px] px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:border-[#083D91]"
-          >
-            <option value="all">{t('admin.users.filterStatusAll')}</option>
-            {ALL_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {translateStatus(language, s)}
-              </option>
-            ))}
-          </select>
-        </div>
+          </div>
+        )}
       </div>
 
       {actorCanDeleteUsers && (
-        <BulkActionBar
-          selectedCount={selectedIds.size}
-          pageCount={pageDeletableUsers.length}
-          totalFilteredCount={allFilteredDeletable.length}
-          allFilteredSelected={
-            allFilteredDeletable.length > 0 &&
-            allFilteredDeletable.every((u) => selectedIds.has(u.id))
-          }
-          onSelectPage={(checked) => {
-            const next = new Set(selectedIds);
-            if (checked) {
-              pageDeletableUsers.forEach((u) => next.add(u.id));
-            } else {
-              pageDeletableUsers.forEach((u) => next.delete(u.id));
+        <div className="space-y-2.5">
+          <BulkActionBar
+            selectedCount={selectedIds.size}
+            pageCount={pageDeletableUsers.length}
+            totalFilteredCount={allFilteredDeletable.length}
+            allFilteredSelected={
+              allFilteredDeletable.length > 0 &&
+              allFilteredDeletable.every((u) => selectedIds.has(u.id))
             }
-            setSelectedIds(next);
-          }}
-          onSelectAllFiltered={() => setSelectedIds(new Set(allFilteredDeletable.map((u) => u.id)))}
-          onClearSelection={() => setSelectedIds(new Set())}
-          onBulkDelete={() => setBulkDeleteOpen(true)}
-          canDelete={actorCanDeleteUsers}
-        />
+            onSelectPage={(checked) => {
+              const next = new Set(selectedIds);
+              if (checked) {
+                pageDeletableUsers.forEach((u) => next.add(u.id));
+              } else {
+                pageDeletableUsers.forEach((u) => next.delete(u.id));
+              }
+              setSelectedIds(next);
+            }}
+            onSelectAllFiltered={() => setSelectedIds(new Set(allFilteredDeletable.map((u) => u.id)))}
+            onClearSelection={() => setSelectedIds(new Set())}
+            onBulkDelete={() => setBulkDeleteOpen(true)}
+            canDelete={actorCanDeleteUsers}
+          />
+          {selectedIds.size > 0 && (
+            <div className="flex flex-wrap items-center gap-2 justify-end">
+              <button
+                type="button"
+                disabled={bulkUpdating}
+                onClick={() => handleBulkStatusChange('active')}
+                className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              >
+                <CheckCircle2 size={14} />
+                {t('admin.users.bulkActivateBtn')}
+              </button>
+              <button
+                type="button"
+                disabled={bulkUpdating}
+                onClick={() => handleBulkStatusChange('suspended')}
+                className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              >
+                <ShieldAlert size={14} />
+                {t('admin.users.bulkSuspendBtn')}
+              </button>
+            </div>
+          )}
+        </div>
       )}
 
       {/* Mobile List View */}
@@ -1115,9 +1383,13 @@ export function UserManagement() {
                         )}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-bold text-[#102B4E] truncate">
+                        <button
+                          type="button"
+                          onClick={() => setDetailUser(user)}
+                          className="text-left text-sm font-bold text-[#102B4E] hover:text-[#083D91] truncate block max-w-full cursor-pointer"
+                        >
                           {user.displayName || t('common.notSpecified')}
-                        </p>
+                        </button>
                         <p className="text-xs text-slate-600 break-all flex items-center gap-1 mt-0.5">
                           <Mail size={11} className="text-slate-400 shrink-0" />
                           {user.email}
@@ -1181,6 +1453,14 @@ export function UserManagement() {
                   </div>
 
                   <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setDetailUser(user)}
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 cursor-pointer"
+                    >
+                      <Eye size={13} />
+                    </button>
+
                     {!isPasswordSetupDone(user) && user.status === 'active' && canEditRow && (
                       <button
                         type="button"
@@ -1332,9 +1612,14 @@ export function UserManagement() {
                         )}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-bold text-[#102B4E] truncate max-w-[190px]">
+                        <button
+                          type="button"
+                          onClick={() => setDetailUser(user)}
+                          className="text-left text-sm font-bold text-[#102B4E] hover:text-[#083D91] truncate max-w-[190px] block cursor-pointer"
+                          title={t('admin.users.viewDetailsTooltip')}
+                        >
                           {user.displayName || t('common.notSpecified')}
-                        </p>
+                        </button>
                         {renderPermissionsSummary(user)}
                       </div>
                     </div>
@@ -1392,6 +1677,16 @@ export function UserManagement() {
 
                   <td className="px-4 py-3.5 text-right whitespace-nowrap">
                     <div className="flex justify-end items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setDetailUser(user)}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-[#083D91] hover:bg-[#083D91]/10 transition-all cursor-pointer"
+                        title={t('admin.users.viewDetailsTooltip')}
+                        aria-label={t('admin.users.viewDetailsTooltip')}
+                      >
+                        <Eye size={15} />
+                      </button>
+
                       {!isPasswordSetupDone(user) && user.status === 'active' && canEditRow && (
                         <button
                           type="button"
@@ -1422,22 +1717,25 @@ export function UserManagement() {
                           disabled={!canEditRow}
                           onClick={() => handlePublishUser(user)}
                           className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1 transition-all disabled:opacity-40 cursor-pointer"
-                          title={t('admin.users.publishBtn')}
+                          title={t('admin.users.activate')}
                         >
                           <CheckCircle2 size={13} />
-                          {t('admin.users.publishBtn')}
+                          {t('admin.users.activate')}
                         </button>
                       ) : (
-                        <button
-                          type="button"
-                          disabled={!canEditRow}
-                          onClick={() => openEditModal(user)}
-                          className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#083D91]/10 hover:bg-[#083D91]/20 text-[#083D91] inline-flex items-center gap-1 transition-all disabled:opacity-40 cursor-pointer"
-                          title={t('admin.users.updateBtn')}
-                        >
-                          <RefreshCw size={13} />
-                          {t('admin.users.updateBtn')}
-                        </button>
+                        user.id !== auth.currentUser?.uid &&
+                        canEditRow &&
+                        !isPrimary && (
+                          <button
+                            type="button"
+                            onClick={() => toggleStatus(user)}
+                            className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/70 inline-flex items-center gap-1 transition-all cursor-pointer"
+                            title={t('admin.users.suspend')}
+                          >
+                            <ShieldAlert size={13} />
+                            {t('admin.users.suspend')}
+                          </button>
+                        )
                       )}
 
                       {protection || !actorCanDeleteUsers ? (
@@ -1464,7 +1762,21 @@ export function UserManagement() {
           </tbody>
         </table>
         {paginatedUsers.length === 0 && (
-          <div className="p-20 text-center text-slate-400 italic">{t('admin.users.empty')}</div>
+          <div className="p-16 text-center space-y-2">
+            <p className="text-slate-500 font-semibold">{t('admin.users.empty')}</p>
+            {hasActiveFilters && (
+              <>
+                <p className="text-xs text-slate-400">{t('admin.users.noMatchesDesc')}</p>
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="mt-2 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-[#083D91] cursor-pointer"
+                >
+                  {t('admin.users.clearFiltersBtn')}
+                </button>
+              </>
+            )}
+          </div>
         )}
       </div>
 
@@ -1542,7 +1854,11 @@ export function UserManagement() {
 
       {/* Add / Edit User Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200"
+        >
           <div className="bg-white w-full max-w-xl rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 max-h-[92vh] flex flex-col border border-slate-100">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
               <div>
@@ -1746,32 +2062,57 @@ export function UserManagement() {
                     </label>
 
                     {formState.role === 'content_manager' && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {MODULE_CHOICES.map((mod) => {
-                          const active = formState.assignedModules.includes(mod);
-                          return (
-                            <button
-                              key={mod}
-                              type="button"
-                              onClick={() => {
-                                setFormState((prev) => ({
-                                  ...prev,
-                                  assignedModules: prev.assignedModules.includes(mod)
-                                    ? prev.assignedModules.filter((m) => m !== mod)
-                                    : [...prev.assignedModules, mod],
-                                }));
-                              }}
-                              className={cn(
-                                'min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer',
-                                active
-                                  ? 'bg-[#083D91] text-white shadow-sm'
-                                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
-                              )}
-                            >
-                              {translateModuleLabel(language, mod)}
-                            </button>
-                          );
-                        })}
+                      <div className="space-y-2 pt-1">
+                        <div className="flex items-center justify-end gap-3 text-[11px] font-bold">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormState((prev) => ({
+                                ...prev,
+                                assignedModules: [...MODULE_CHOICES],
+                              }))
+                            }
+                            className="text-[#083D91] hover:underline cursor-pointer"
+                          >
+                            {t('admin.users.selectAllModules')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormState((prev) => ({ ...prev, assignedModules: [] }))
+                            }
+                            className="text-slate-500 hover:underline cursor-pointer"
+                          >
+                            {t('admin.users.clearModules')}
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {MODULE_CHOICES.map((mod) => {
+                            const active = formState.assignedModules.includes(mod);
+                            return (
+                              <button
+                                key={mod}
+                                type="button"
+                                onClick={() => {
+                                  setFormState((prev) => ({
+                                    ...prev,
+                                    assignedModules: prev.assignedModules.includes(mod)
+                                      ? prev.assignedModules.filter((m) => m !== mod)
+                                      : [...prev.assignedModules, mod],
+                                  }));
+                                }}
+                                className={cn(
+                                  'min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer',
+                                  active
+                                    ? 'bg-[#083D91] text-white shadow-sm'
+                                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                                )}
+                              >
+                                {translateModuleLabel(language, mod)}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1822,7 +2163,11 @@ export function UserManagement() {
 
       {/* Setup Invitation Link Modal */}
       {inviteDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200"
+        >
           <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden border border-slate-100 animate-in zoom-in-95 duration-200">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-emerald-50/70">
               <div className="flex items-center gap-2.5">
@@ -1903,6 +2248,27 @@ export function UserManagement() {
           </div>
         </div>
       )}
+      <UserDetailDrawer
+        user={detailUser}
+        canEdit={detailUser ? canModifyTargetUser(userProfile, detailUser) : false}
+        canDelete={actorCanDeleteUsers}
+        isSelf={Boolean(detailUser && detailUser.id === auth.currentUser?.uid)}
+        protectionReason={detailUser ? getProtectionReason(detailUser) : null}
+        inviting={Boolean(detailUser && invitingUserId === detailUser.id)}
+        resettingPassword={Boolean(detailUser && resettingUserId === detailUser.id)}
+        onClose={() => setDetailUser(null)}
+        onEdit={(u) => {
+          setDetailUser(null);
+          openEditModal(u);
+        }}
+        onToggleStatus={toggleStatus}
+        onSendInvite={handleSendSetupInvite}
+        onSendPasswordReset={handleSendPasswordReset}
+        onDelete={(u) => {
+          setDetailUser(null);
+          setDeleteTarget(u);
+        }}
+      />
     </div>
   );
 }
