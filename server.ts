@@ -439,7 +439,9 @@ function parseBearerToken(req: Request): string | null {
 
 const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const BOOTSTRAP_SUPER_ADMIN_EMAIL = 'memetreding@gmail.com';
-const AUTH_TOKEN_SECRET = process.env.AUTH_TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
+const AUTH_TOKEN_SECRET =
+  process.env.AUTH_TOKEN_SECRET ||
+  (process.env.VERCEL === '1' ? '' : crypto.randomBytes(32).toString('hex'));
 
 function normalizePhoneNumberServer(raw: string): string | null {
   if (!raw) return null;
@@ -526,6 +528,9 @@ function createSignedToken(
   payload: Omit<SignedSetupPayload, 'exp'>,
   ttlSeconds: number
 ): { token: string; expiresAt: string } {
+  if (!AUTH_TOKEN_SECRET) {
+    throw new Error('AUTH_TOKEN_SECRET must be configured for deployed API functions.');
+  }
   const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
   const fullPayload: SignedSetupPayload = { ...payload, exp };
   const encoded = Buffer.from(JSON.stringify(fullPayload), 'utf-8').toString('base64url');
@@ -539,6 +544,7 @@ function createSignedToken(
 function verifySignedToken(
   token: string
 ): { valid: true; payload: SignedSetupPayload } | { valid: false; reason: 'invalid' | 'expired' } {
+  if (!AUTH_TOKEN_SECRET) return { valid: false, reason: 'invalid' };
   if (!token || typeof token !== 'string') return { valid: false, reason: 'invalid' };
   const parts = token.split('.');
   if (parts.length !== 2) return { valid: false, reason: 'invalid' };
