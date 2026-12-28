@@ -251,12 +251,14 @@ export function OpportunityManagement() {
       let oppSnap;
       let catSnap;
       try {
-        [oppSnap, catSnap] = await Promise.all([
-          getDocs(query(collection(db, 'opportunities'), where('category', '==', pathCategory))),
-          getDocs(query(collection(db, 'categories'), where('module', '==', pathCategory))),
-        ]);
+        oppSnap = await getDocs(query(collection(db, 'opportunities'), where('category', '==', pathCategory)));
       } catch (err) {
         handleFirestoreError(err, OperationType.LIST, 'opportunities');
+      }
+      try {
+        catSnap = await getDocs(query(collection(db, 'categories'), where('module', '==', pathCategory)));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, 'categories');
       }
       setAllOpps(
         oppSnap.docs
@@ -747,8 +749,17 @@ export function OpportunityManagement() {
         const previousOpp = allOpps.find(o => o.id === id);
         try {
           await updateDoc(doc(db, 'opportunities', id), data);
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `opportunities/${id}`);
+        } catch (err: any) {
+          if (err?.code === 'permission-denied' && auth.currentUser) {
+            try {
+              await auth.currentUser.getIdToken(true);
+              await updateDoc(doc(db, 'opportunities', id), data);
+            } catch (retryErr) {
+              handleFirestoreError(retryErr, OperationType.UPDATE, `opportunities/${id}`);
+            }
+          } else {
+            handleFirestoreError(err, OperationType.UPDATE, `opportunities/${id}`);
+          }
         }
         if (previousOpp) {
           const prevMediaIds = extractMediaAssetIdsFromStrings([
@@ -795,8 +806,17 @@ export function OpportunityManagement() {
         let docRef;
         try {
           docRef = await addDoc(collection(db, 'opportunities'), data);
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, 'opportunities');
+        } catch (err: any) {
+          if (err?.code === 'permission-denied' && auth.currentUser) {
+            try {
+              await auth.currentUser.getIdToken(true);
+              docRef = await addDoc(collection(db, 'opportunities'), data);
+            } catch (retryErr) {
+              handleFirestoreError(retryErr, OperationType.CREATE, 'opportunities');
+            }
+          } else {
+            handleFirestoreError(err, OperationType.CREATE, 'opportunities');
+          }
         }
         await logActivity(logModule, 'create', `Created ${data.category}: ${data.title}`, docRef.id);
       }
@@ -828,10 +848,22 @@ export function OpportunityManagement() {
       }
       fetchData();
     } catch (e: any) {
-      const raw = extractErrorMessage(e, '');
+      let detail = extractErrorMessage(e, '');
+      try {
+        const parsed = JSON.parse(e?.message || '');
+        if (parsed?.operationType && parsed?.path && typeof parsed?.error === 'string') {
+          detail = `${parsed.error} (${parsed.operationType} ${parsed.path})`;
+        }
+      } catch {
+        // non-JSON error message
+      }
       setFeedback({
         type: 'error',
-        resolveMessage: ({ t: tr }) => raw || tr('admin.opps.saveFailErr'),
+        resolveMessage: ({ t: tr }) => detail || tr('admin.opps.saveFailErr'),
+      });
+      requestAnimationFrame(() => {
+        const el = document.getElementById('job-editor-action-feedback');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       });
     } finally {
       setSaving(false);
@@ -2376,6 +2408,12 @@ export function OpportunityManagement() {
                 ))}
               </ul>
             </section>
+
+            {feedback && feedback.type === 'error' && (
+              <div id="job-editor-action-feedback">
+                <ActionFeedbackBanner feedback={feedback} onDismiss={() => setFeedback(null)} />
+              </div>
+            )}
 
             {/* ACTION BAR: Preview Job | Save Draft | Publish Job | Cancel */}
             <div className="bg-white rounded-2xl border border-[#DCE5F2] p-4 shadow-[0_2px_10px_rgba(8,61,145,0.04)] flex flex-wrap items-center justify-end gap-2.5 sm:gap-3">
