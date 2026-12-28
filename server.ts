@@ -1973,16 +1973,16 @@ export async function createApp() {
     });
   }
 
-  return app;
+  return { app, httpServer };
 }
 
 // Local development keeps the existing Express + Vite middleware workflow.
 // On Vercel, api/[...path].ts imports createApp() and handles requests directly.
 if (process.env.VERCEL !== '1') {
   createApp()
-    .then((app) => {
+    .then(({ httpServer }) => {
       const port = process.env.PORT || 3000;
-      app.listen(port, () => {
+      httpServer.listen(port, () => {
         console.log(`Server running at http://localhost:${port}`);
       });
     })
