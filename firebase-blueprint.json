@@ -433,6 +433,44 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["articleId", "authorName", "content", "status", "createdAt"]
+    },
+    "OpportunityApplication": {
+      "title": "Opportunity Application",
+      "description": "An application submitted by a signed-in user for an opportunity",
+      "type": "object",
+      "properties": {
+        "opportunityId": { "type": "string", "maxLength": 128 },
+        "opportunityTitle": { "type": "string", "maxLength": 200 },
+        "opportunitySlug": { "type": "string", "maxLength": 200 },
+        "organization": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["Jobs", "Scholarships", "Tenders", "Others"] },
+        "applicantId": { "type": "string", "maxLength": 128 },
+        "applicantName": { "type": "string", "maxLength": 150 },
+        "applicantEmail": { "type": "string", "format": "email", "maxLength": 150 },
+        "applicantPhone": { "type": "string", "maxLength": 40 },
+        "coverNote": { "type": "string", "maxLength": 5000 },
+        "cvUrl": { "type": "string", "maxLength": 2000 },
+        "cvName": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["submitted", "under_review", "shortlisted", "accepted", "rejected", "withdrawn"] },
+        "adminNotes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["opportunityId", "opportunityTitle", "opportunitySlug", "organization", "category", "applicantId", "applicantName", "applicantEmail", "status", "createdAt", "updatedAt"]
+    },
+    "UserNotification": {
+      "title": "User Notification",
+      "description": "An owner-scoped notification delivered to a user account",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 150 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "type": { "type": "string", "enum": ["application_update", "system", "announcement"] },
+        "read": { "type": "boolean" },
+        "link": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "type", "read", "createdAt"]
     }
   },
   "firestore": {
@@ -515,6 +553,14 @@
     "comments": {
       "schema": "ArticleComment",
       "description": "Collection of reader comments on news articles"
+    },
+    "applications": {
+      "schema": "OpportunityApplication",
+      "description": "Collection of submitted opportunity applications"
+    },
+    "users/{userId}/notifications": {
+      "schema": "UserNotification",
+      "description": "Owner-isolated notifications subcollection"
     }
   }
 }

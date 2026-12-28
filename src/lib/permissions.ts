@@ -80,6 +80,6 @@ export function canModifyTargetUser(
 ): boolean {
   if (!canAccessUserManagement(actor)) return false;
   if (actor?.role === 'super_admin') return true;
-  if ((target.email || '').toLowerCase() === 'emmanuelmuke58@gmail.com') return false;
+  if ((target.email || '').toLowerCase() === 'memetreding@gmail.com') return false;
   return target.role !== 'super_admin';
 }

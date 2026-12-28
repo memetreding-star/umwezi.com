@@ -53,7 +53,7 @@ const MODULE_CHOICES = ['News', 'Jobs', 'Scholarships', 'Tenders'] as const;
 const ALL_ROLES: AdminUser['role'][] = ['super_admin', 'admin', 'editor', 'content_manager', 'user'];
 const ALL_STATUSES: AdminUser['status'][] = ['active', 'pending', 'suspended'];
 const PAGE_SIZE = 10;
-const PRIMARY_SUPER_ADMIN_EMAIL = 'emmanuelmuke58@gmail.com';
+const PRIMARY_SUPER_ADMIN_EMAIL = 'memetreding@gmail.com';
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface UserFormState {

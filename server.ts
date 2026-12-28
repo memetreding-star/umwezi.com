@@ -438,7 +438,7 @@ function parseBearerToken(req: Request): string | null {
 }
 
 const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const BOOTSTRAP_SUPER_ADMIN_EMAIL = 'emmanuelmuke58@gmail.com';
+const BOOTSTRAP_SUPER_ADMIN_EMAIL = 'memetreding@gmail.com';
 const AUTH_TOKEN_SECRET = process.env.AUTH_TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
 
 function normalizePhoneNumberServer(raw: string): string | null {

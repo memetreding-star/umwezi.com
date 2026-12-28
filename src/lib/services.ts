@@ -31,6 +31,8 @@ export type ActivityModule =
   | 'newsletter'
   | 'reports'
   | 'settings'
+  | 'applications'
+  | 'messages'
   | 'auth';
 
 export type ActivityAction =

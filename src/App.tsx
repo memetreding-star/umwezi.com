@@ -8,11 +8,16 @@ import { OpportunitiesListingPage } from './pages/OpportunitiesPage';
 import { JobsPage } from './pages/JobsPage';
 import { OpportunityDetailPage } from './pages/OpportunityDetailPage';
 import { SavedOpportunitiesPage } from './pages/SavedOpportunitiesPage';
+import { ApplicationsPage } from './pages/ApplicationsPage';
+import { NotificationsPage } from './pages/NotificationsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { AdminLayout } from './pages/admin/AdminLayout';
 import { AdminOverview } from './pages/admin/Overview';
 import { NewsManagement } from './pages/admin/NewsManagement';
 import { OpportunityManagement } from './pages/admin/OpportunityManagement';
+import { ApplicationManagement } from './pages/admin/ApplicationManagement';
+import { MessageManagement } from './pages/admin/MessageManagement';
+import { HomepageManagement } from './pages/admin/HomepageManagement';
 import { ReportsPage } from './pages/admin/Reports';
 import { ActivityLogs } from './pages/admin/ActivityLogs';
 import { PageManagement } from './pages/admin/PageManagement';
@@ -66,6 +71,8 @@ export default function App() {
 
           <Route path="search" element={<SearchPage />} />
           <Route path="saved" element={<SavedOpportunitiesPage />} />
+          <Route path="applications" element={<ApplicationsPage />} />
+          <Route path="notifications" element={<NotificationsPage />} />
           <Route path="profile" element={<ProfilePage />} />
 
           <Route path="p/:slug" element={<StaticPage />} />
@@ -82,7 +89,9 @@ export default function App() {
           <Route path="jobs" element={<OpportunityManagement />} />
           <Route path="scholarships" element={<OpportunityManagement />} />
           <Route path="tenders" element={<OpportunityManagement />} />
-          <Route path="opportunities" element={<Navigate to="/admin" replace />} />
+          <Route path="opportunities" element={<OpportunityManagement />} />
+          <Route path="applications" element={<ApplicationManagement />} />
+          <Route path="messages" element={<MessageManagement />} />
           <Route path="categories" element={<CategoryManagement />} />
           <Route path="pages" element={<PageManagement />} />
           <Route path="users" element={<UserManagement />} />
@@ -90,7 +99,7 @@ export default function App() {
           <Route path="media" element={<MediaManagement />} />
           <Route path="reports" element={<ReportsPage />} />
           <Route path="logs" element={<ActivityLogs />} />
-          <Route path="homepage" element={<Navigate to="/admin" replace />} />
+          <Route path="homepage" element={<HomepageManagement />} />
           <Route path="settings" element={<SettingsManagement />} />
           <Route path="*" element={<AdminOverview />} />
         </Route>

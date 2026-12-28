@@ -167,6 +167,8 @@ export const adminLocales: LocaleBundle = {
     'admin.layout.navMedia': 'Media Library',
     'admin.layout.navUsers': 'Users',
     'admin.layout.navNewsletter': 'Newsletter',
+    'admin.layout.navApplications': 'Applications',
+    'admin.layout.navMessages': 'Messages',
     'admin.layout.navReports': 'Reports & Analytics',
     'admin.layout.navLogs': 'Activity Logs',
     'admin.layout.navSettings': 'Settings',

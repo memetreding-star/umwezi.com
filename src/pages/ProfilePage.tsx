@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
+  Bell,
   Bookmark,
+  Briefcase,
   Camera,
   CheckCircle2,
   KeyRound,
@@ -51,7 +53,16 @@ const ROLE_LABELS: Record<string, string> = {
 
 export function ProfilePage() {
   const navigate = useNavigate();
-  const { user, profile, isStaff, authReady, savedCount, signOutUser } = useUserAuth();
+  const {
+    user,
+    profile,
+    isStaff,
+    authReady,
+    savedCount,
+    applicationsCount,
+    unreadNotificationsCount,
+    signOutUser,
+  } = useUserAuth();
 
   const [displayName, setDisplayName] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
@@ -649,6 +660,36 @@ export function ProfilePage() {
                 </span>
                 <span className="inline-flex items-center justify-center min-w-[24px] h-6 px-2 rounded-full bg-[#083D91] text-white text-xs font-bold">
                   {savedCount}
+                </span>
+              </NavLink>
+              <NavLink
+                to="/applications"
+                className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F4F7FC] hover:bg-[#EAF2FF] border border-[#DCE5F2] transition-colors"
+              >
+                <span className="inline-flex items-center gap-2.5 text-sm font-bold text-[#0F2B5B]">
+                  <Briefcase size={16} className="text-[#083D91]" />
+                  My Applications
+                </span>
+                <span className="inline-flex items-center justify-center min-w-[24px] h-6 px-2 rounded-full bg-[#083D91] text-white text-xs font-bold">
+                  {applicationsCount}
+                </span>
+              </NavLink>
+              <NavLink
+                to="/notifications"
+                className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F4F7FC] hover:bg-[#EAF2FF] border border-[#DCE5F2] transition-colors"
+              >
+                <span className="inline-flex items-center gap-2.5 text-sm font-bold text-[#0F2B5B]">
+                  <Bell size={16} className="text-[#083D91]" />
+                  Notifications
+                </span>
+                <span
+                  className={`inline-flex items-center justify-center min-w-[24px] h-6 px-2 rounded-full text-xs font-bold ${
+                    unreadNotificationsCount > 0
+                      ? 'bg-[#0D8A4E] text-white'
+                      : 'bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {unreadNotificationsCount}
                 </span>
               </NavLink>
               {memberSince && (

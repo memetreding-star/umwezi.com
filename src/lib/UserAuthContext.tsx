@@ -6,7 +6,9 @@ import {
   doc,
   getDoc,
   onSnapshot,
+  query,
   setDoc,
+  where,
 } from 'firebase/firestore';
 import { Bookmark, LogIn, UserPlus, X } from 'lucide-react';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
@@ -24,6 +26,9 @@ export interface UserAuthContextValue {
   savedCount: number;
   isSaved: (oppId: string) => boolean;
   savingIds: Set<string>;
+  applicationsCount: number;
+  appliedOpportunityIds: Set<string>;
+  unreadNotificationsCount: number;
   toggleSave: (opp: Opportunity, source?: string) => Promise<boolean>;
   removeSaved: (oppId: string, options?: { silent?: boolean; throwOnError?: boolean }) => Promise<boolean>;
   signOutUser: () => Promise<void>;
@@ -40,6 +45,9 @@ const UserAuthContext = createContext<UserAuthContextValue>({
   savedCount: 0,
   isSaved: () => false,
   savingIds: new Set<string>(),
+  applicationsCount: 0,
+  appliedOpportunityIds: new Set<string>(),
+  unreadNotificationsCount: 0,
   toggleSave: async () => false,
   removeSaved: async () => false,
   signOutUser: async () => {},
@@ -77,6 +85,9 @@ export function UserAuthProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [savedList, setSavedList] = useState<SavedOpportunity[]>([]);
   const [savingIds, setSavingIds] = useState<Set<string>>(new Set());
+  const [applicationsCount, setApplicationsCount] = useState(0);
+  const [appliedOpportunityIds, setAppliedOpportunityIds] = useState<Set<string>>(new Set());
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
   const [authPromptOpp, setAuthPromptOpp] = useState<Opportunity | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -90,16 +101,37 @@ export function UserAuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let profileUnsub: (() => void) | null = null;
     let savedUnsub: (() => void) | null = null;
+    let appsUnsub: (() => void) | null = null;
+    let notifsUnsub: (() => void) | null = null;
+
+    const cleanupUserSubListeners = () => {
+      if (savedUnsub) {
+        savedUnsub();
+        savedUnsub = null;
+      }
+      if (appsUnsub) {
+        appsUnsub();
+        appsUnsub = null;
+      }
+      if (notifsUnsub) {
+        notifsUnsub();
+        notifsUnsub = null;
+      }
+    };
 
     const cleanupListeners = () => {
       if (profileUnsub) {
         profileUnsub();
         profileUnsub = null;
       }
-      if (savedUnsub) {
-        savedUnsub();
-        savedUnsub = null;
-      }
+      cleanupUserSubListeners();
+    };
+
+    const resetUserDerivedState = () => {
+      setSavedList([]);
+      setApplicationsCount(0);
+      setAppliedOpportunityIds(new Set());
+      setUnreadNotificationsCount(0);
     };
 
     const unsubAuth = auth.onAuthStateChanged(async (fbUser) => {
@@ -108,7 +140,7 @@ export function UserAuthProvider({ children }: { children: React.ReactNode }) {
 
       if (!fbUser || !fbUser.emailVerified) {
         setProfile(null);
-        setSavedList([]);
+        resetUserDerivedState();
         setAuthReady(true);
         return;
       }
@@ -120,19 +152,64 @@ export function UserAuthProvider({ children }: { children: React.ReactNode }) {
           if (snap.exists()) {
             const p = { id: snap.id, ...snap.data() } as AdminUser;
             setProfile(p);
-            if (p.status === 'active' && !savedUnsub) {
-              savedUnsub = onSnapshot(
-                collection(db, 'users', fbUser.uid, 'savedOpportunities'),
-                (savedSnap) => {
-                  const items = savedSnap.docs
-                    .map((d) => ({ id: d.id, ...d.data() } as SavedOpportunity))
-                    .sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || ''));
-                  setSavedList(items);
-                },
-                () => {
-                  setSavedList([]);
-                }
-              );
+            if (p.status === 'active') {
+              if (!savedUnsub) {
+                savedUnsub = onSnapshot(
+                  collection(db, 'users', fbUser.uid, 'savedOpportunities'),
+                  (savedSnap) => {
+                    const items = savedSnap.docs
+                      .map((d) => ({ id: d.id, ...d.data() } as SavedOpportunity))
+                      .sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || ''));
+                    setSavedList(items);
+                  },
+                  () => {
+                    setSavedList([]);
+                  }
+                );
+              }
+              if (!appsUnsub) {
+                const appsQuery = query(
+                  collection(db, 'applications'),
+                  where('applicantId', '==', fbUser.uid)
+                );
+                appsUnsub = onSnapshot(
+                  appsQuery,
+                  (appsSnap) => {
+                    setApplicationsCount(appsSnap.size);
+                    const activeOppIds = new Set<string>();
+                    appsSnap.docs.forEach((d) => {
+                      const data = d.data() as { opportunityId?: string; status?: string };
+                      if (data.opportunityId && data.status !== 'withdrawn') {
+                        activeOppIds.add(data.opportunityId);
+                      }
+                    });
+                    setAppliedOpportunityIds(activeOppIds);
+                  },
+                  () => {
+                    setApplicationsCount(0);
+                    setAppliedOpportunityIds(new Set());
+                  }
+                );
+              }
+              if (!notifsUnsub) {
+                notifsUnsub = onSnapshot(
+                  collection(db, 'users', fbUser.uid, 'notifications'),
+                  (notifSnap) => {
+                    let unread = 0;
+                    notifSnap.docs.forEach((d) => {
+                      const data = d.data() as { read?: boolean };
+                      if (data.read === false) unread += 1;
+                    });
+                    setUnreadNotificationsCount(unread);
+                  },
+                  () => {
+                    setUnreadNotificationsCount(0);
+                  }
+                );
+              }
+            } else {
+              cleanupUserSubListeners();
+              resetUserDerivedState();
             }
           } else {
             // Check once if doc is simply pending verification sync
@@ -142,14 +219,22 @@ export function UserAuthProvider({ children }: { children: React.ReactNode }) {
                   setProfile({ id: s.id, ...s.data() } as AdminUser);
                 } else {
                   setProfile(null);
+                  cleanupUserSubListeners();
+                  resetUserDerivedState();
                 }
               })
-              .catch(() => setProfile(null));
+              .catch(() => {
+                setProfile(null);
+                cleanupUserSubListeners();
+                resetUserDerivedState();
+              });
           }
           setAuthReady(true);
         },
         () => {
           setProfile(null);
+          cleanupUserSubListeners();
+          resetUserDerivedState();
           setAuthReady(true);
         }
       );
@@ -264,6 +349,9 @@ export function UserAuthProvider({ children }: { children: React.ReactNode }) {
     await auth.signOut().catch(() => {});
     setProfile(null);
     setSavedList([]);
+    setApplicationsCount(0);
+    setAppliedOpportunityIds(new Set());
+    setUnreadNotificationsCount(0);
   }, []);
 
   const currentRedirectUrl =
@@ -294,6 +382,9 @@ export function UserAuthProvider({ children }: { children: React.ReactNode }) {
         savedCount: savedList.length,
         isSaved,
         savingIds,
+        applicationsCount,
+        appliedOpportunityIds,
+        unreadNotificationsCount,
         toggleSave,
         removeSaved,
         signOutUser,

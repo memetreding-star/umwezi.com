@@ -61,6 +61,7 @@ import { useSettings } from '../lib/SettingsContext';
 import { useUserAuth } from '../lib/UserAuthContext';
 import { CompanyLogo } from '../components/ui/CompanyLogo';
 import { OpportunityCard } from '../components/opportunities/OpportunityCard';
+import { ApplyModal } from '../components/opportunities/ApplyModal';
 import {
   getJobCategoryBucket,
   getJobExperienceBucket,
@@ -151,7 +152,7 @@ export function OpportunityDetailPage() {
   const { slug } = useParams();
   const { settings } = useSettings();
   const { language, t, formatDate, formatNumber } = useLanguage();
-  const { isSaved, toggleSave, savingIds } = useUserAuth();
+  const { isSaved, toggleSave, savingIds, appliedOpportunityIds } = useUserAuth();
 
   const [opp, setOpp] = React.useState<Opportunity | null>(null);
   const [relatedSideItems, setRelatedSideItems] = React.useState<Opportunity[]>([]);
@@ -160,6 +161,7 @@ export function OpportunityDetailPage() {
   const [loadError, setLoadError] = React.useState<{ key: string; raw?: string } | null>(null);
   const [zoomedImg, setZoomedImg] = React.useState<string | null>(null);
   const [copiedLink, setCopiedLink] = React.useState(false);
+  const [applyModalOpen, setApplyModalOpen] = React.useState(false);
   const copyTimerRef = React.useRef<number | null>(null);
   const persistedOppIdsRef = React.useRef<Set<string>>(new Set());
 
@@ -1160,57 +1162,79 @@ export function OpportunityDetailPage() {
               </div>
 
               {/* Full-Width Apply Now Action Section */}
-              {(isClosed || isUpcoming || applyUrlClean || mailtoHref || normalizeExternalUrl(opp.downloadUrl)) && (
-                <div className="mt-6 pt-2 space-y-2.5 no-print">
-                  {isClosed ? (
+              <div className="mt-6 pt-2 space-y-2.5 no-print">
+                {isClosed ? (
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full min-h-[48px] bg-slate-100 text-slate-500 px-6 py-3 rounded-xl font-bold inline-flex items-center justify-center gap-2 text-[15px] cursor-not-allowed"
+                  >
+                    <AlertCircle size={17} aria-hidden="true" />
+                    <span>Applications Closed</span>
+                  </button>
+                ) : isUpcoming ? (
+                  <button
+                    type="button"
+                    disabled
+                    className="w-full min-h-[48px] bg-blue-50 text-blue-700 border border-blue-200 px-6 py-3 rounded-xl font-bold inline-flex items-center justify-center gap-2 text-[15px] cursor-not-allowed"
+                  >
+                    <Clock size={17} aria-hidden="true" />
+                    <span>Upcoming Opportunity</span>
+                  </button>
+                ) : (
+                  <>
                     <button
                       type="button"
-                      disabled
-                      className="w-full min-h-[48px] bg-slate-100 text-slate-500 px-6 py-3 rounded-xl font-bold inline-flex items-center justify-center gap-2 text-[15px] cursor-not-allowed"
-                    >
-                      <AlertCircle size={17} aria-hidden="true" />
-                      <span>Applications Closed</span>
-                    </button>
-                  ) : isUpcoming ? (
-                    <button
-                      type="button"
-                      disabled
-                      className="w-full min-h-[48px] bg-blue-50 text-blue-700 border border-blue-200 px-6 py-3 rounded-xl font-bold inline-flex items-center justify-center gap-2 text-[15px] cursor-not-allowed"
-                    >
-                      <Clock size={17} aria-hidden="true" />
-                      <span>Upcoming Opportunity</span>
-                    </button>
-                  ) : (
-                    <>
-                      {primaryApplyHref && (
-                        <a
-                          href={primaryApplyHref}
-                          target={primaryApplyIsExternal ? '_blank' : undefined}
-                          rel={primaryApplyIsExternal ? 'noopener noreferrer' : undefined}
-                          onClick={trackApplyClick}
-                          className="w-full min-h-[48px] bg-[#0B57D0] hover:bg-[#083D91] text-white px-6 py-3 rounded-xl font-bold inline-flex items-center justify-center gap-2.5 text-[15px] shadow-sm transition-colors"
-                        >
-                          {primaryApplyIsExternal ? (
-                            <Send size={17} aria-hidden="true" />
-                          ) : (
-                            <Mail size={17} aria-hidden="true" />
-                          )}
-                          <span>{t('card.applyNow')}</span>
-                        </a>
+                      onClick={() => setApplyModalOpen(true)}
+                      className={cn(
+                        'w-full min-h-[48px] px-6 py-3 rounded-xl font-bold inline-flex items-center justify-center gap-2.5 text-[15px] shadow-sm transition-colors cursor-pointer',
+                        appliedOpportunityIds.has(opp.id)
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                          : 'bg-[#0D8A4E] hover:bg-[#0A703F] text-white'
                       )}
+                    >
+                      {appliedOpportunityIds.has(opp.id) ? (
+                        <>
+                          <CheckCircle2 size={17} aria-hidden="true" />
+                          <span>Applied on Umwezi</span>
+                        </>
+                      ) : (
+                        <>
+                          <Send size={17} aria-hidden="true" />
+                          <span>Apply on Umwezi</span>
+                        </>
+                      )}
+                    </button>
 
-                      {applyUrlClean && mailtoHref && (
-                        <a
-                          href={mailtoHref}
-                          onClick={trackApplyClick}
-                          className="w-full min-h-[44px] bg-white hover:bg-slate-50 text-[#0B57D0] border border-[#0B57D0]/30 px-5 py-2.5 rounded-xl font-bold inline-flex items-center justify-center gap-2 text-sm transition-colors"
-                        >
+                    {primaryApplyHref && (
+                      <a
+                        href={primaryApplyHref}
+                        target={primaryApplyIsExternal ? '_blank' : undefined}
+                        rel={primaryApplyIsExternal ? 'noopener noreferrer' : undefined}
+                        onClick={trackApplyClick}
+                        className="w-full min-h-[46px] bg-[#0B57D0] hover:bg-[#083D91] text-white px-6 py-2.5 rounded-xl font-bold inline-flex items-center justify-center gap-2.5 text-sm shadow-sm transition-colors"
+                      >
+                        {primaryApplyIsExternal ? (
+                          <ExternalLink size={16} aria-hidden="true" />
+                        ) : (
                           <Mail size={16} aria-hidden="true" />
-                          <span>{t('oppDetail.applyViaEmail', { email: applyEmailClean })}</span>
-                        </a>
-                      )}
-                    </>
-                  )}
+                        )}
+                        <span>{t('card.applyNow')}</span>
+                      </a>
+                    )}
+
+                    {applyUrlClean && mailtoHref && (
+                      <a
+                        href={mailtoHref}
+                        onClick={trackApplyClick}
+                        className="w-full min-h-[44px] bg-white hover:bg-slate-50 text-[#0B57D0] border border-[#0B57D0]/30 px-5 py-2.5 rounded-xl font-bold inline-flex items-center justify-center gap-2 text-sm transition-colors"
+                      >
+                        <Mail size={16} aria-hidden="true" />
+                        <span>{t('oppDetail.applyViaEmail', { email: applyEmailClean })}</span>
+                      </a>
+                    )}
+                  </>
+                )}
 
                   {normalizeExternalUrl(opp.downloadUrl) && !isClosed && (
                     <a
@@ -1235,7 +1259,6 @@ export function OpportunityDetailPage() {
                     </a>
                   )}
                 </div>
-              )}
 
               {/* Share This Job Bar */}
               <div
@@ -1490,6 +1513,16 @@ export function OpportunityDetailPage() {
             className="max-w-full max-h-[88vh] rounded-lg object-contain cursor-default"
           />
         </div>
+      )}
+
+      {/* Inline Umwezi Application Modal */}
+      {opp && (
+        <ApplyModal
+          isOpen={applyModalOpen}
+          onClose={() => setApplyModalOpen(false)}
+          opportunity={opp}
+          alreadyApplied={appliedOpportunityIds.has(opp.id)}
+        />
       )}
     </div>
   );

@@ -16,7 +16,7 @@ import { db, handleFirestoreError, OperationType } from './firebase';
 import { AdminUser } from '../types';
 import { syncAccountStatusIndex, syncPhoneLookupEntry } from './phoneAuth';
 
-export const BOOTSTRAP_SUPER_ADMIN_EMAIL = 'emmanuelmuke58@gmail.com';
+export const BOOTSTRAP_SUPER_ADMIN_EMAIL = 'memetreding@gmail.com';
 export const STAFF_ROLES: AdminUser['role'][] = ['super_admin', 'admin', 'editor', 'content_manager'];
 
 const ROLE_PRIORITY: Record<string, number> = {

@@ -289,3 +289,52 @@ export interface ArticleComment {
   status: 'approved' | 'hidden';
   createdAt: string;
 }
+
+export type ApplicationStatus =
+  | 'submitted'
+  | 'under_review'
+  | 'shortlisted'
+  | 'accepted'
+  | 'rejected'
+  | 'withdrawn';
+
+export interface OpportunityApplication {
+  id: string;
+  opportunityId: string;
+  opportunityTitle: string;
+  opportunitySlug: string;
+  organization: string;
+  category: 'Jobs' | 'Scholarships' | 'Tenders' | 'Others';
+  applicantId: string;
+  applicantName: string;
+  applicantEmail: string;
+  applicantPhone?: string;
+  coverNote?: string;
+  cvUrl?: string;
+  cvName?: string;
+  status: ApplicationStatus;
+  adminNotes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserNotification {
+  id: string;
+  title: string;
+  message: string;
+  type: 'application_update' | 'system' | 'announcement';
+  read: boolean;
+  link?: string;
+  createdAt: string;
+}
+
+export interface ContactMessage {
+  id: string;
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+  timestamp: string;
+  status: 'unread' | 'read' | 'archived';
+}
+

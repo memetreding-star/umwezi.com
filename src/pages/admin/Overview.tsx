@@ -8,12 +8,15 @@ import {
 } from 'recharts';
 import {
   Newspaper, Briefcase, GraduationCap, ClipboardList, Users, Mail,
-  Eye, MousePointer2, FileEdit, Star, TrendingUp, TrendingDown
+  Eye, MousePointer2, FileEdit, Star, TrendingUp, TrendingDown,
+  Send, MessageSquare, Clock, History, ArrowRight, CheckCircle2, AlertCircle
 } from 'lucide-react';
 import { cn, safeDate, safeFormatDate } from '../../lib/utils';
 import { subDays, format, isAfter } from 'date-fns';
 import { useLanguage } from '../../lib/LanguageContext';
 import { translateCategory } from '../../lib/i18n';
+import { computeOpportunityStatusCounts } from '../../lib/applications';
+import { ActivityLog } from '../../types';
 
 const COLORS = ['#083D91', '#14B8A6', '#6366F1', '#F59E0B', '#EF4444'];
 
@@ -100,8 +103,15 @@ export function AdminOverview() {
     users: 0,
     subscribers: 0,
     visitors: 0,
-    clicks: 0
+    clicks: 0,
+    applications: 0,
+    pendingApplications: 0,
+    unreadMessages: 0,
+    activeOpps: 0,
+    draftOpps: 0,
+    expiredOpps: 0,
   });
+  const [recentActivity, setRecentActivity] = React.useState<ActivityLog[]>([]);
   const [changes, setChanges] = React.useState<Record<string, number | null>>({});
   const [rawTrafficDays, setRawTrafficDays] = React.useState<{ dateIso: string; views: number }[]>([]);
   const [rawCategories, setRawCategories] = React.useState<{ key: string; value: number }[]>([]);
@@ -126,10 +136,25 @@ export function AdminOverview() {
           handleFirestoreError(err, OperationType.LIST, 'news');
         }
 
+        const [appsSnap, msgsSnap, logsSnap] = await Promise.all([
+          getDocs(collection(db, 'applications')).catch(() => null),
+          getDocs(collection(db, 'messages')).catch(() => null),
+          getDocs(query(collection(db, 'activityLogs'), orderBy('timestamp', 'desc'), limit(8))).catch(() => null),
+        ]);
+
         const opps = oppsSnap.docs.map(d => d.data());
         const news = newsSnap.docs.map(d => d.data());
         const subs = subsSnap.docs.map(d => d.data());
         const analytics = analyticsSnap.docs.map(d => d.data());
+        const apps = appsSnap ? appsSnap.docs.map(d => d.data()) : [];
+        const msgs = msgsSnap ? msgsSnap.docs.map(d => d.data()) : [];
+        const logs = logsSnap
+          ? logsSnap.docs.map(d => ({ id: d.id, ...d.data() } as ActivityLog))
+          : [];
+
+        const lifecycleCounts = computeOpportunityStatusCounts(
+          opps.map((o) => ({ status: o.status, deadline: o.deadline }))
+        );
 
         // Last 7 days traffic distribution (real counts per day)
         const chartDays: { dateIso: string; views: number }[] = [];
@@ -157,8 +182,15 @@ export function AdminOverview() {
           users: usersSnap.size,
           subscribers: subs.length,
           visitors: new Set(analytics.map(a => a.visitorId).filter(Boolean)).size,
-          clicks: opps.reduce((acc, curr) => acc + (curr.clicks || 0), 0)
+          clicks: opps.reduce((acc, curr) => acc + (curr.clicks || 0), 0),
+          applications: apps.length,
+          pendingApplications: apps.filter(a => a.status === 'submitted' || a.status === 'under_review').length,
+          unreadMessages: msgs.filter(m => m.status === 'unread').length,
+          activeOpps: lifecycleCounts.active,
+          draftOpps: lifecycleCounts.draft,
+          expiredOpps: lifecycleCounts.expired,
         });
+        setRecentActivity(logs);
 
         setChanges({
           publishedNews: calculatePeriodChange(publishedNews, 'publishedAt'),
@@ -168,7 +200,8 @@ export function AdminOverview() {
           tenders: calculatePeriodChange(tenders, 'createdAt'),
           others: calculatePeriodChange(others, 'createdAt'),
           subscribers: calculatePeriodChange(subs, 'subscribedAt'),
-          visitors: calculatePeriodChange(analytics, 'timestamp')
+          visitors: calculatePeriodChange(analytics, 'timestamp'),
+          applications: calculatePeriodChange(apps, 'createdAt'),
         });
 
         setRawTrafficDays(chartDays);
@@ -219,11 +252,44 @@ export function AdminOverview() {
         <StatCard title={t('admin.overview.activeJobs')} value={stats.jobs} change={changes.jobs ?? null} icon={Briefcase} color="bg-teal-50 text-teal-600" to="/admin/jobs"/>
         <StatCard title={t('admin.overview.scholarships')} value={stats.scholarships} change={changes.scholarships ?? null} icon={GraduationCap} color="bg-indigo-50 text-indigo-600" to="/admin/scholarships"/>
         <StatCard title={t('admin.overview.tenders')} value={stats.tenders} change={changes.tenders ?? null} icon={ClipboardList} color="bg-sky-50 text-sky-600" to="/admin/tenders"/>
-        <StatCard title={t('admin.overview.otherOpps')} value={stats.others} change={changes.others ?? null} icon={Star} color="bg-emerald-50 text-emerald-600"/>
+        <StatCard title={t('admin.overview.otherOpps')} value={stats.others} change={changes.others ?? null} icon={Star} color="bg-emerald-50 text-emerald-600" to="/admin/opportunities"/>
+        <StatCard title="Applications" value={stats.applications} change={changes.applications ?? null} icon={Send} color="bg-indigo-50 text-[#083D91]" to="/admin/applications"/>
+        <StatCard title="Unread Messages" value={stats.unreadMessages} change={null} icon={MessageSquare} color="bg-rose-50 text-rose-600" to="/admin/messages"/>
         <StatCard title={t('admin.overview.registeredUsers')} value={stats.users} change={null} icon={Users} color="bg-slate-100 text-slate-700" to="/admin/users"/>
         <StatCard title={t('admin.overview.subscribers')} value={stats.subscribers} change={changes.subscribers ?? null} icon={Mail} color="bg-pink-50 text-pink-600" to="/admin/newsletter"/>
         <StatCard title={t('admin.overview.uniqueVisitors')} value={stats.visitors} change={changes.visitors ?? null} icon={Eye} color="bg-purple-50 text-purple-600" to="/admin/reports"/>
         <StatCard title={t('admin.overview.appClicks')} value={stats.clicks} change={null} icon={MousePointer2} color="bg-orange-50 text-orange-600" to="/admin/reports"/>
+      </div>
+
+      {/* Opportunity Lifecycle Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 flex items-center gap-3.5">
+          <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-600 shrink-0">
+            <CheckCircle2 size={20} />
+          </div>
+          <div>
+            <div className="text-xs font-medium text-slate-500">Active Opportunities</div>
+            <div className="text-xl font-bold text-[#102B4E] tabular-nums">{formatNumber(stats.activeOpps)}</div>
+          </div>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 flex items-center gap-3.5">
+          <div className="p-2.5 rounded-xl bg-amber-50 text-amber-600 shrink-0">
+            <Clock size={20} />
+          </div>
+          <div>
+            <div className="text-xs font-medium text-slate-500">Pending / Draft Opportunities</div>
+            <div className="text-xl font-bold text-[#102B4E] tabular-nums">{formatNumber(stats.draftOpps)}</div>
+          </div>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 flex items-center gap-3.5">
+          <div className="p-2.5 rounded-xl bg-rose-50 text-rose-600 shrink-0">
+            <AlertCircle size={20} />
+          </div>
+          <div>
+            <div className="text-xs font-medium text-slate-500">Expired Opportunities</div>
+            <div className="text-xl font-bold text-[#102B4E] tabular-nums">{formatNumber(stats.expiredOpps)}</div>
+          </div>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8">
@@ -289,6 +355,41 @@ export function AdminOverview() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Recent Activity */}
+      <div className="bg-white p-5 sm:p-6 lg:p-8 rounded-2xl border border-slate-100 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+          <div className="flex items-center gap-2.5">
+            <History size={18} className="text-[#083D91]" />
+            <h3 className="font-bold text-base sm:text-lg text-[#102B4E]">Recent Activity</h3>
+          </div>
+          <NavLink to="/admin/logs" className="inline-flex items-center gap-1 text-xs font-bold text-teal-600 hover:underline">
+            <span>View All Logs</span>
+            <ArrowRight size={13} />
+          </NavLink>
+        </div>
+
+        {recentActivity.length === 0 ? (
+          <p className="text-sm text-slate-500 py-4">No recent admin activity recorded yet.</p>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {recentActivity.map((log) => (
+              <div key={log.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-sm">
+                <div className="min-w-0">
+                  <span className="inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-100 text-slate-600 mr-2">
+                    {log.module}
+                  </span>
+                  <span className="font-semibold text-[#102B4E]">{log.adminName || 'Admin'}</span>
+                  <span className="text-slate-600"> — {log.details || log.action}</span>
+                </div>
+                <span className="text-xs text-slate-400 whitespace-nowrap shrink-0">
+                  {safeFormatDate(log.timestamp, 'MMM d, HH:mm', '—')}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

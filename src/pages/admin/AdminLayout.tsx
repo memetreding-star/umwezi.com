@@ -20,6 +20,10 @@ import {
   Image as ImageIcon,
   FolderTree,
   Camera,
+  Star,
+  LayoutTemplate,
+  Send,
+  MessageSquare,
 } from 'lucide-react';
 import { NavLink, Outlet, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { auth, db, handleFirestoreError, OperationType } from '../../lib/firebase';
@@ -65,6 +69,34 @@ const SIDEBAR_ITEMS = [
     path: '/admin/tenders',
     icon: ClipboardList,
     modKey: 'Tenders',
+  },
+  {
+    key: 'others',
+    labelKey: 'admin.layout.navOthers',
+    path: '/admin/opportunities',
+    icon: Star,
+    modKey: 'Others',
+  },
+  {
+    key: 'applications',
+    labelKey: 'admin.layout.navApplications',
+    path: '/admin/applications',
+    icon: Send,
+    role: 'editor',
+  },
+  {
+    key: 'messages',
+    labelKey: 'admin.layout.navMessages',
+    path: '/admin/messages',
+    icon: MessageSquare,
+    role: 'admin',
+  },
+  {
+    key: 'homepage',
+    labelKey: 'admin.layout.navHomepage',
+    path: '/admin/homepage',
+    icon: LayoutTemplate,
+    role: 'admin',
   },
   {
     key: 'categories',
@@ -151,7 +183,6 @@ function canAccessAdminPath(
 ): boolean {
   const normalized = pathname.replace(/\/+$/, '') || '/admin';
   if (normalized === '/admin') return true;
-  if (normalized === '/admin/homepage' || normalized.startsWith('/admin/homepage/')) return false;
   const matched = SIDEBAR_ITEMS.find(
     (item) => item.path !== '/admin' && (normalized === item.path || normalized.startsWith(`${item.path}/`))
   );

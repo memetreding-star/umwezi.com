@@ -98,14 +98,22 @@ function mergeDynamicSubLinks(
 }
 
 import { useUserAuth } from '@/src/lib/UserAuthContext';
-import { Bookmark, LogIn, LogOut, LayoutDashboard, User as UserIcon, UserPlus } from 'lucide-react';
+import { Bell, Bookmark, Briefcase, LogIn, LogOut, LayoutDashboard, User as UserIcon, UserPlus } from 'lucide-react';
 
 export function Navbar() {
   const navigate = useNavigate();
   const location = useLocation();
   const { settings } = useSettings();
   const { language, t } = useLanguage();
-  const { user, profile, isStaff, savedCount, signOutUser } = useUserAuth();
+  const {
+    user,
+    profile,
+    isStaff,
+    savedCount,
+    applicationsCount,
+    unreadNotificationsCount,
+    signOutUser,
+  } = useUserAuth();
   const [isMenuOpen, setMenuOpen] = React.useState(false);
   const [isSearchOpen, setSearchOpen] = React.useState(false);
   const [isUserMenuOpen, setUserMenuOpen] = React.useState(false);
@@ -402,6 +410,29 @@ export function Navbar() {
                         <Bookmark size={14} />
                         <span>Saved Opportunities ({savedCount})</span>
                       </NavLink>
+                      <NavLink
+                        to="/applications"
+                        onClick={() => setUserMenuOpen(false)}
+                        className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-[#0F2B5B] hover:bg-[#EAF2FF] hover:text-[#083D91]"
+                      >
+                        <Briefcase size={14} />
+                        <span>My Applications ({applicationsCount})</span>
+                      </NavLink>
+                      <NavLink
+                        to="/notifications"
+                        onClick={() => setUserMenuOpen(false)}
+                        className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs font-bold text-[#0F2B5B] hover:bg-[#EAF2FF] hover:text-[#083D91]"
+                      >
+                        <span className="inline-flex items-center gap-2.5">
+                          <Bell size={14} />
+                          <span>Notifications</span>
+                        </span>
+                        {unreadNotificationsCount > 0 && (
+                          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#0D8A4E] text-white text-[10px] font-bold inline-flex items-center justify-center">
+                            {unreadNotificationsCount}
+                          </span>
+                        )}
+                      </NavLink>
                       {isStaff && (
                         <NavLink
                           to="/admin"
@@ -619,6 +650,38 @@ export function Navbar() {
                 {savedCount > 0 && (
                   <span className="px-2 py-0.5 rounded-full bg-[#EAF2FF] text-[#083D91] text-xs font-bold">
                     {savedCount}
+                  </span>
+                )}
+              </NavLink>
+
+              <NavLink
+                to="/applications"
+                onClick={() => setMenuOpen(false)}
+                className="text-sm font-bold text-[#0F2B5B] py-3 border-b border-slate-100 flex items-center justify-between"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Briefcase size={15} className="text-[#083D91]" />
+                  My Applications
+                </span>
+                {applicationsCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#EAF2FF] text-[#083D91] text-xs font-bold">
+                    {applicationsCount}
+                  </span>
+                )}
+              </NavLink>
+
+              <NavLink
+                to="/notifications"
+                onClick={() => setMenuOpen(false)}
+                className="text-sm font-bold text-[#0F2B5B] py-3 border-b border-slate-100 flex items-center justify-between"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Bell size={15} className="text-[#083D91]" />
+                  Notifications
+                </span>
+                {unreadNotificationsCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#0D8A4E] text-white text-xs font-bold">
+                    {unreadNotificationsCount}
                   </span>
                 )}
               </NavLink>

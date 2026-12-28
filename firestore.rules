@@ -31,7 +31,7 @@ service cloud.firestore {
       return isVerified() &&
              ('email' in request.auth.token) &&
              request.auth.token.email is string &&
-             request.auth.token.email.lower() == 'emmanuelmuke58@gmail.com';
+             request.auth.token.email.lower() == 'memetreding@gmail.com';
     }
 
     function userExists() {
@@ -463,6 +463,46 @@ service cloud.firestore {
              (!('details' in data) || (data.details is string && data.details.size() <= 1000));
     }
 
+      // Applications & User Notifications Blueprints
+    function isValidApplication(data) {
+      return data.keys().hasAll([
+               'opportunityId', 'opportunityTitle', 'opportunitySlug', 'organization', 'category',
+               'applicantId', 'applicantName', 'applicantEmail', 'status', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'opportunityId', 'opportunityTitle', 'opportunitySlug', 'organization', 'category',
+               'applicantId', 'applicantName', 'applicantEmail', 'applicantPhone', 'coverNote',
+               'cvUrl', 'cvName', 'status', 'adminNotes', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.opportunityId) &&
+             data.opportunityTitle is string && data.opportunityTitle.size() > 0 && data.opportunityTitle.size() <= 200 &&
+             data.opportunitySlug is string && data.opportunitySlug.size() > 0 && data.opportunitySlug.size() <= 200 &&
+             data.organization is string && data.organization.size() > 0 && data.organization.size() <= 200 &&
+             data.category in ['Jobs', 'Scholarships', 'Tenders', 'Others'] &&
+             isValidId(data.applicantId) &&
+             data.applicantName is string && data.applicantName.size() > 0 && data.applicantName.size() <= 150 &&
+             data.applicantEmail is string && data.applicantEmail.size() > 3 && data.applicantEmail.size() <= 150 &&
+             (!('applicantPhone' in data) || data.applicantPhone == null || (data.applicantPhone is string && data.applicantPhone.size() <= 40)) &&
+             (!('coverNote' in data) || data.coverNote == null || (data.coverNote is string && data.coverNote.size() <= 5000)) &&
+             (!('cvUrl' in data) || data.cvUrl == null || (data.cvUrl is string && data.cvUrl.size() <= 2000)) &&
+             (!('cvName' in data) || data.cvName == null || (data.cvName is string && data.cvName.size() <= 200)) &&
+             data.status in ['submitted', 'under_review', 'shortlisted', 'accepted', 'rejected', 'withdrawn'] &&
+             (!('adminNotes' in data) || data.adminNotes == null || (data.adminNotes is string && data.adminNotes.size() <= 2000)) &&
+             data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64 &&
+             data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['title', 'message', 'type', 'read', 'createdAt']) &&
+             data.keys().hasOnly(['title', 'message', 'type', 'read', 'link', 'createdAt']) &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 150 &&
+             data.message is string && data.message.size() > 0 && data.message.size() <= 1000 &&
+             data.type in ['application_update', 'system', 'announcement'] &&
+             data.read is bool &&
+             (!('link' in data) || data.link == null || (data.link is string && data.link.size() <= 300)) &&
+             data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
+    }
+
     // Connection check doc
     match /test/{testId} {
       allow get: if isValidId(testId) && testId == 'connection';
@@ -603,7 +643,7 @@ service cloud.firestore {
         (canManageUsers() &&
          incoming().role != 'super_admin' &&
          (!('canManageUsers' in incoming()) || incoming().canManageUsers == false) &&
-         incoming().email.lower() != 'emmanuelmuke58@gmail.com') ||
+         incoming().email.lower() != 'memetreding@gmail.com') ||
         (isBootstrappedSuperAdmin() && request.auth.uid == userId && incoming().role == 'super_admin' && incoming().status == 'active') ||
         (isVerified() &&
          request.auth.uid == userId &&
@@ -644,8 +684,8 @@ service cloud.firestore {
         (canManageUsers() &&
          existing().role != 'super_admin' &&
          incoming().role != 'super_admin' &&
-         (!('email' in existing()) || !(existing().email is string) || existing().email.lower() != 'emmanuelmuke58@gmail.com') &&
-         incoming().email.lower() != 'emmanuelmuke58@gmail.com' &&
+         (!('email' in existing()) || !(existing().email is string) || existing().email.lower() != 'memetreding@gmail.com') &&
+         incoming().email.lower() != 'memetreding@gmail.com' &&
          ((!('canManageUsers' in existing()) && (!('canManageUsers' in incoming()) || incoming().canManageUsers == false)) ||
           (('canManageUsers' in existing()) && ('canManageUsers' in incoming()) && incoming().canManageUsers == existing().canManageUsers))) ||
         (isVerified() && isActiveUser() && request.auth.uid == userId &&
@@ -684,12 +724,12 @@ service cloud.firestore {
       allow delete: if isValidId(userId) && (
         (isSuperAdmin() &&
          userId != request.auth.uid &&
-         (!('email' in existing()) || !(existing().email is string) || existing().email.lower() != 'emmanuelmuke58@gmail.com')) ||
+         (!('email' in existing()) || !(existing().email is string) || existing().email.lower() != 'memetreding@gmail.com')) ||
         (canManageUsers() &&
          hasDeleteFlag() &&
          userId != request.auth.uid &&
          existing().role != 'super_admin' &&
-         (!('email' in existing()) || !(existing().email is string) || existing().email.lower() != 'emmanuelmuke58@gmail.com')) ||
+         (!('email' in existing()) || !(existing().email is string) || existing().email.lower() != 'memetreding@gmail.com')) ||
         (isVerified() &&
          userId != request.auth.uid &&
          ('email' in existing()) && existing().email is string &&
@@ -737,6 +777,60 @@ service cloud.firestore {
                         (canManageUsers() && hasDeleteFlag())
                       );
       }
+      // Owner-isolated user notifications
+      match /notifications/{notifId} {
+        allow get: if isValidId(userId) && isValidId(notifId) && (
+                      (isVerified() && request.auth.uid == userId) ||
+                      isAdmin()
+                    );
+        allow list: if isValidId(userId) && (
+                      (isVerified() && request.auth.uid == userId) ||
+                      isAdmin()
+                    );
+        allow create: if isAdmin() && isValidId(userId) && isValidId(notifId) &&
+                         isValidNotification(incoming()) &&
+                         incoming().read == false;
+        allow update: if isValidId(userId) && isValidId(notifId) &&
+                         isVerified() && isActiveUser() && request.auth.uid == userId &&
+                         isValidNotification(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['read']) &&
+                         incoming().read is bool;
+        allow delete: if isValidId(userId) && isValidId(notifId) && (
+                        (isVerified() && isActiveUser() && request.auth.uid == userId) ||
+                        isSuperAdmin() ||
+                        (hasRole('admin') && hasDeleteFlag())
+                      );
+      }
+    }
+
+    // Opportunity Applications (Owner-submitted, Admin-reviewed)
+    match /applications/{appId} {
+      allow get: if isValidId(appId) && (
+                    (isVerified() && existing().applicantId == request.auth.uid) ||
+                    isAdmin()
+                  );
+      allow list: if (isVerified() && resource.data.applicantId == request.auth.uid) || isAdmin();
+      allow create: if isVerified() && isActiveUser() &&
+                       isValidId(appId) &&
+                       isValidApplication(incoming()) &&
+                       incoming().applicantId == request.auth.uid &&
+                       incoming().status == 'submitted';
+      allow update: if isValidId(appId) &&
+                       isValidApplication(incoming()) &&
+                       incoming().applicantId == existing().applicantId &&
+                       incoming().opportunityId == existing().opportunityId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (isVerified() && isActiveUser() &&
+                          existing().applicantId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                          incoming().status == 'withdrawn')
+                       );
+      allow delete: if isValidId(appId) && (
+                      isSuperAdmin() ||
+                      (hasRole('admin') && hasDeleteFlag()) ||
+                      (isVerified() && isActiveUser() && existing().applicantId == request.auth.uid)
+                    );
     }
 
     // Subscribers (deterministic SHA-256 email doc IDs allow duplicate check & self-unsubscribe without exposing subscriber list)
