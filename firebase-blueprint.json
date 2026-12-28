@@ -1,0 +1,520 @@
+{
+  "entities": {
+    "NewsItem": {
+      "title": "News Item",
+      "description": "A news article published on the website",
+      "type": "object",
+      "properties": {
+        "headline": { "type": "string", "maxLength": 200 },
+        "subtitle": { "type": "string", "maxLength": 500 },
+        "slug": { "type": "string", "pattern": "^[a-z0-9-]+$", "maxLength": 200 },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "content": { "type": "string", "maxLength": 200000 },
+        "imageUrl": { "type": "string", "maxLength": 2000 },
+        "imageCaption": { "type": "string", "maxLength": 500 },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "category": { "type": "string", "maxLength": 100 },
+        "language": { "type": "string", "enum": ["Kinyarwanda", "English"] },
+        "status": { "type": "string", "enum": ["published", "draft", "scheduled"] },
+        "author": { "type": "string", "maxLength": 120 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorAvatar": { "type": "string", "maxLength": 2000 },
+        "featured": { "type": "boolean" },
+        "views": { "type": "number" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "seoTitle": { "type": "string", "maxLength": 120 },
+        "seoDescription": { "type": "string", "maxLength": 250 },
+        "relatedArticleIds": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["headline", "slug", "content", "publishedAt", "category", "language", "status", "author"]
+    },
+    "Opportunity": {
+      "title": "Opportunity",
+      "description": "A job, scholarship, tender, or other opportunity",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "slug": { "type": "string", "pattern": "^[a-z0-9-]+$", "maxLength": 200 },
+        "organization": { "type": "string", "maxLength": 200 },
+        "organizationLogo": { "type": "string", "maxLength": 2000 },
+        "coverImageUrl": { "type": "string", "maxLength": 2000 },
+        "galleryImages": { "type": "array", "items": { "type": "string" } },
+        "location": { "type": "string", "maxLength": 200 },
+        "deadline": { "type": "string", "format": "date-time" },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "category": { "type": "string", "enum": ["Jobs", "Scholarships", "Tenders", "Others"] },
+        "subCategory": { "type": "string", "maxLength": 100 },
+        "type": { "type": "string", "maxLength": 100 },
+        "employmentType": { "type": "string", "maxLength": 100 },
+        "department": { "type": "string", "maxLength": 150 },
+        "vacancies": { "type": "integer" },
+        "experienceRequired": { "type": "string", "maxLength": 200 },
+        "educationRequired": { "type": "string", "maxLength": 300 },
+        "salary": { "type": "string", "maxLength": 100 },
+        "salaryCurrency": { "type": "string", "maxLength": 16 },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "description": { "type": "string", "maxLength": 100000 },
+        "responsibilities": { "type": "string", "maxLength": 50000 },
+        "qualifications": { "type": "string", "maxLength": 50000 },
+        "preferredQualifications": { "type": "string", "maxLength": 50000 },
+        "requirements": { "type": "string", "maxLength": 50000 },
+        "skills": { "type": "string", "maxLength": 50000 },
+        "benefits": { "type": "string", "maxLength": 50000 },
+        "applicationInstructions": { "type": "string", "maxLength": 50000 },
+        "applicationMethod": { "type": "string", "maxLength": 100 },
+        "applyUrl": { "type": "string", "maxLength": 2000 },
+        "applyEmail": { "type": "string", "maxLength": 150 },
+        "status": { "type": "string", "enum": ["active", "draft", "expired"] },
+        "views": { "type": "number" },
+        "clicks": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "featured": { "type": "boolean" },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "relatedOpportunityIds": { "type": "array", "items": { "type": "string" } },
+        "seoTitle": { "type": "string", "maxLength": 120 },
+        "seoDescription": { "type": "string", "maxLength": 250 },
+        "seoKeywords": { "type": "string", "maxLength": 300 },
+        "institution": { "type": "string", "maxLength": 200 },
+        "country": { "type": "string", "maxLength": 100 },
+        "scholarshipType": { "type": "string", "maxLength": 100 },
+        "requiredDocuments": { "type": "string", "maxLength": 20000 },
+        "tenderRef": { "type": "string", "maxLength": 100 },
+        "issuingOrg": { "type": "string", "maxLength": 200 },
+        "submissionInstructions": { "type": "string", "maxLength": 20000 },
+        "downloadUrl": { "type": "string", "maxLength": 2000 },
+        "contactInfo": { "type": "string", "maxLength": 500 },
+        "verified": { "type": "boolean" },
+        "duration": { "type": "string", "maxLength": 100 },
+        "eligibleApplicants": { "type": "string", "maxLength": 300 },
+        "fundingAmount": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["title", "slug", "organization", "deadline", "category", "description", "status"]
+    },
+    "WebPage": {
+      "title": "Web Page",
+      "description": "A static page like About Us or Privacy Policy",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 120 },
+        "slug": { "type": "string", "pattern": "^[a-z0-9-]+$", "maxLength": 120 },
+        "content": { "type": "string", "maxLength": 200000 },
+        "imageUrl": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "lastUpdated": { "type": "string", "format": "date-time" },
+        "seoTitle": { "type": "string", "maxLength": 120 },
+        "seoDescription": { "type": "string", "maxLength": 250 },
+        "isSystem": { "type": "boolean" }
+      },
+      "required": ["title", "slug", "content", "status", "lastUpdated"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Content category or subcategory across website modules",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "slug": { "type": "string", "pattern": "^[a-z0-9-]+$", "maxLength": 100 },
+        "module": { "type": "string", "enum": ["News", "Jobs", "Scholarships", "Tenders", "Others"] },
+        "parentCategory": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 2000 },
+        "thumbnailUrl": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["active"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "slug", "module", "status", "createdAt"]
+    },
+    "MediaItem": {
+      "title": "Media Item",
+      "description": "An image, video, PDF, or document asset stored in the media library",
+      "type": "object",
+      "properties": {
+        "url": { "type": "string", "maxLength": 2000 },
+        "thumbnailUrl": { "type": "string", "maxLength": 2000 },
+        "assetId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 200 },
+        "mediaType": { "type": "string", "enum": ["image", "video", "pdf", "document"] },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "size": { "type": "integer" },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "uploadedBy": { "type": "string", "maxLength": 128 },
+        "uploadedByName": { "type": "string", "maxLength": 150 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["url", "name", "createdAt"]
+    },
+    "MediaAsset": {
+      "title": "Media Asset Manifest",
+      "description": "Persistent binary storage manifest for uploaded images and files",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 200 },
+        "mediaType": { "type": "string", "enum": ["image", "video", "pdf", "document"] },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "thumbMimeType": { "type": "string", "maxLength": 120 },
+        "size": { "type": "integer" },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "chunkCount": { "type": "integer" },
+        "uploadedBy": { "type": "string", "maxLength": 128 },
+        "uploadedByName": { "type": "string", "maxLength": 150 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "mediaType", "mimeType", "size", "chunkCount", "uploadedBy", "createdAt"]
+    },
+    "MediaAssetChunk": {
+      "title": "Media Asset Binary Chunk",
+      "description": "Bounded binary chunk of an uploaded asset",
+      "type": "object",
+      "properties": {
+        "index": { "type": "integer" },
+        "data": { "type": "string", "format": "byte" }
+      },
+      "required": ["index", "data"]
+    },
+    "MediaAssetThumb": {
+      "title": "Media Asset Thumbnail",
+      "description": "Optimized thumbnail binary for an uploaded image asset",
+      "type": "object",
+      "properties": {
+        "data": { "type": "string", "format": "byte" }
+      },
+      "required": ["data"]
+    },
+    "AdminUser": {
+      "title": "Admin User",
+      "description": "A user with administrative access",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "displayName": { "type": "string", "maxLength": 150 },
+        "phoneNumber": { "type": "string", "maxLength": 40 },
+        "avatarUrl": { "type": "string", "maxLength": 2000 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "editor", "content_manager", "user"] },
+        "status": { "type": "string", "enum": ["active", "pending", "suspended"] },
+        "canDelete": { "type": "boolean" },
+        "canManageUsers": { "type": "boolean" },
+        "assignedModules": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "linkedFromId": { "type": "string", "maxLength": 128 },
+        "passwordSetupCompleted": { "type": "boolean" },
+        "passwordUpdatedAt": { "type": "string", "format": "date-time" },
+        "setupInviteSentAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "status"]
+    },
+    "PhoneLookup": {
+      "title": "Phone Lookup Index",
+      "description": "SHA-256 hashed Rwanda/E.164 phone-to-email lookup index for password authentication",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "updatedAt"]
+    },
+    "AccountStatusIndex": {
+      "title": "Account Status Lookup Index",
+      "description": "Non-listable SHA-256 hashed email/phone lookup index for first-time setup and recovery routing",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "maskedEmail": { "type": "string", "maxLength": 150 },
+        "maskedPhone": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "pending", "suspended"] },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "editor", "content_manager", "user"] },
+        "passwordSetupCompleted": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "status", "role", "passwordSetupCompleted", "updatedAt"]
+    },
+    "UserCredentials": {
+      "title": "Encrypted User Credentials",
+      "description": "Owner-only encrypted scrypt password hash record",
+      "type": "object",
+      "properties": {
+        "algorithm": { "type": "string", "enum": ["scrypt"] },
+        "passwordHash": { "type": "string", "maxLength": 300 },
+        "passwordUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["algorithm", "passwordHash", "passwordUpdatedAt"]
+    },
+    "Subscriber": {
+      "title": "Subscriber",
+      "description": "A newsletter subscriber",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "subscribedAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["active", "unsubscribed"] }
+      },
+      "required": ["email", "subscribedAt", "status"]
+    },
+    "ContactMessage": {
+      "title": "Contact Message",
+      "description": "A visitor contact inquiry",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "subject": { "type": "string", "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 5000 },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["unread", "read", "archived"] }
+      },
+      "required": ["name", "email", "subject", "message", "timestamp", "status"]
+    },
+    "AnalyticsEvent": {
+      "title": "Analytics Event",
+      "description": "A page view, impression, or opportunity engagement event",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["page_view", "click", "impression", "card_click", "view_details", "apply_now", "bookmark", "download_document"]
+        },
+        "path": { "type": "string", "maxLength": 500 },
+        "visitorId": { "type": "string", "maxLength": 100 },
+        "device": { "type": "string", "maxLength": 50 },
+        "category": { "type": "string", "maxLength": 50 },
+        "action": { "type": "string", "maxLength": 50 },
+        "source": { "type": "string", "maxLength": 100 },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "targetId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["type", "timestamp"]
+    },
+    "SavedReport": {
+      "title": "Saved Report",
+      "description": "A saved analytics report configuration or generated export record",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 150 },
+        "dateRange": { "type": "string", "maxLength": 30 },
+        "startDate": { "type": "string", "maxLength": 64 },
+        "endDate": { "type": "string", "maxLength": 64 },
+        "format": { "type": "string", "enum": ["snapshot", "pdf", "xlsx"] },
+        "totalViews": { "type": "integer" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 150 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "dateRange", "format", "createdBy", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "Activity Log",
+      "description": "A log of administrative activity",
+      "type": "object",
+      "properties": {
+        "adminId": { "type": "string", "maxLength": 128 },
+        "adminName": { "type": "string", "maxLength": 150 },
+        "action": { "type": "string", "maxLength": 50 },
+        "module": { "type": "string", "maxLength": 50 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "recordType": { "type": "string", "maxLength": 50 },
+        "recordTitle": { "type": "string", "maxLength": 200 },
+        "deletionType": { "type": "string", "maxLength": 50 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminId", "action", "module", "timestamp"]
+    },
+    "Settings": {
+      "title": "Website Settings",
+      "description": "Global website configurations",
+      "type": "object",
+      "properties": {
+        "websiteName": { "type": "string", "maxLength": 100 },
+        "logoUrl": { "type": "string", "maxLength": 1000 },
+        "faviconUrl": { "type": "string", "maxLength": 1000 },
+        "contactEmail": { "type": "string", "maxLength": 150 },
+        "contactPhone": { "type": "string", "maxLength": 50 },
+        "address": { "type": "string", "maxLength": 200 },
+        "socialLinks": {
+          "type": "object",
+          "properties": {
+            "facebook": { "type": "string" },
+            "twitter": { "type": "string" },
+            "linkedin": { "type": "string" },
+            "youtube": { "type": "string" }
+          }
+        },
+        "seo": {
+          "type": "object",
+          "properties": {
+            "defaultTitle": { "type": "string" },
+            "defaultDescription": { "type": "string" }
+          }
+        },
+        "heroSlides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "category": { "type": "string" },
+              "title": { "type": "string" },
+              "description": { "type": "string" },
+              "buttonText": { "type": "string" },
+              "secondaryButtonText": { "type": "string" },
+              "secondaryLink": { "type": "string" },
+              "image": { "type": "string" },
+              "link": { "type": "string" },
+              "status": { "type": "string", "enum": ["published", "draft"] },
+              "order": { "type": "integer" },
+              "publishedAt": { "type": "string" },
+              "featuredType": { "type": "string" },
+              "featuredId": { "type": "string" }
+            }
+          }
+        },
+        "homepage": {
+          "type": "object",
+          "properties": {
+            "sections": { "type": "array", "items": { "type": "object" } },
+            "featuredNewsIds": { "type": "array", "items": { "type": "string" } },
+            "featuredOpportunityIds": { "type": "array", "items": { "type": "string" } },
+            "promoBanners": { "type": "object" }
+          }
+        },
+        "articleSidebarAds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "imageUrl": { "type": "string" },
+              "linkUrl": { "type": "string" },
+              "label": { "type": "string" },
+              "enabled": { "type": "boolean" },
+              "order": { "type": "integer" }
+            }
+          }
+        },
+        "demoContentRemoved": { "type": "boolean" },
+        "timezone": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "SavedOpportunity": {
+      "title": "Saved Opportunity",
+      "description": "A user-bookmarked opportunity snapshot stored under the owner user document",
+      "type": "object",
+      "properties": {
+        "opportunityId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "slug": { "type": "string", "pattern": "^[a-z0-9-]+$", "maxLength": 200 },
+        "organization": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["Jobs", "Scholarships", "Tenders", "Others"] },
+        "location": { "type": "string", "maxLength": 200 },
+        "deadline": { "type": "string", "format": "date-time" },
+        "organizationLogo": { "type": "string", "maxLength": 2000 },
+        "savedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["opportunityId", "title", "slug", "organization", "category", "savedAt"]
+    },
+    "ArticleComment": {
+      "title": "Article Comment",
+      "description": "A reader comment on a published news article",
+      "type": "object",
+      "properties": {
+        "articleId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "content": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["approved", "hidden"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["articleId", "authorName", "content", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "news": {
+      "schema": "NewsItem",
+      "description": "Collection of news articles"
+    },
+    "opportunities": {
+      "schema": "Opportunity",
+      "description": "Collection of jobs, scholarships, tenders, etc."
+    },
+    "pages": {
+      "schema": "WebPage",
+      "description": "Collection of static website pages"
+    },
+    "categories": {
+      "schema": "Category",
+      "description": "Collection of content categories and subcategories"
+    },
+    "media": {
+      "schema": "MediaItem",
+      "description": "Collection of media library image/video/PDF assets"
+    },
+    "mediaAssets": {
+      "schema": "MediaAsset",
+      "description": "Collection of persistent binary asset manifests"
+    },
+    "mediaAssets/{assetId}/chunks": {
+      "schema": "MediaAssetChunk",
+      "description": "Subcollection of bounded binary chunks for uploaded files"
+    },
+    "mediaAssets/{assetId}/thumbs": {
+      "schema": "MediaAssetThumb",
+      "description": "Subcollection storing optimized thumbnail bytes"
+    },
+    "users": {
+      "schema": "AdminUser",
+      "description": "Collection of administrative users"
+    },
+    "users/{userId}/security": {
+      "schema": "UserCredentials",
+      "description": "Owner-isolated encrypted password hash subcollection"
+    },
+    "users/{userId}/savedOpportunities": {
+      "schema": "SavedOpportunity",
+      "description": "Owner-isolated saved/bookmarked opportunities"
+    },
+    "phoneLookup": {
+      "schema": "PhoneLookup",
+      "description": "Non-listable SHA-256 hashed phone-to-email lookup collection"
+    },
+    "accountStatusIndex": {
+      "schema": "AccountStatusIndex",
+      "description": "Non-listable SHA-256 hashed account status & password-setup lookup collection"
+    },
+    "subscribers": {
+      "schema": "Subscriber",
+      "description": "Collection of newsletter subscribers"
+    },
+    "messages": {
+      "schema": "ContactMessage",
+      "description": "Collection of visitor contact form inquiries"
+    },
+    "analytics": {
+      "schema": "AnalyticsEvent",
+      "description": "Collection of site analytics events"
+    },
+    "savedReports": {
+      "schema": "SavedReport",
+      "description": "Collection of saved report configurations and exports"
+    },
+    "activityLogs": {
+      "schema": "ActivityLog",
+      "description": "Collection of administrative activity logs"
+    },
+    "settings": {
+      "schema": "Settings",
+      "description": "Global website settings"
+    },
+    "comments": {
+      "schema": "ArticleComment",
+      "description": "Collection of reader comments on news articles"
+    }
+  }
+}
