@@ -6,7 +6,7 @@ let appPromise: ReturnType<typeof createApp> | undefined;
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   try {
     appPromise ??= createApp();
-    const app = await appPromise;
+    const { app } = await appPromise;
     app(req as never, res as never);
   } catch (error) {
     console.error('Vercel API initialization failed:', error);
