@@ -687,7 +687,7 @@ const uploadMiddleware = multer({
   },
 });
 
-async function startServer() {
+export async function createApp() {
   const app = express();
   app.set('trust proxy', 1);
   const isProd = process.env.NODE_ENV === 'production';
@@ -1958,16 +1958,30 @@ async function startServer() {
         next(e);
       }
     });
-  } else {
+  } else if (process.env.VERCEL !== '1') {
+    // The Vercel frontend is served by the static deployment; keep this fallback
+    // only for the standalone Express server.
     app.use(express.static(path.join(__dirname, 'dist')));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(__dirname, 'dist/index.html'));
     });
   }
 
-  httpServer.listen(port, () => {
-    console.log(`Server running at http://localhost:${port}`);
-  });
+  return app;
 }
 
-startServer();
+// Local development keeps the existing Express + Vite middleware workflow.
+// On Vercel, api/[...path].ts imports createApp() and handles requests directly.
+if (process.env.VERCEL !== '1') {
+  createApp()
+    .then((app) => {
+      const port = process.env.PORT || 3000;
+      app.listen(port, () => {
+        console.log(`Server running at http://localhost:${port}`);
+      });
+    })
+    .catch((err) => {
+      console.error('Failed to start Umwezi server:', err);
+      process.exitCode = 1;
+    });
+}
