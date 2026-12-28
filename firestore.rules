@@ -157,6 +157,10 @@ service cloud.firestore {
              isValidNews(inData);
     }
 
+    function isOptStrVal(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
     function isValidOpportunity(data) {
       return data.keys().hasAll(['title', 'slug', 'organization', 'deadline', 'category', 'description', 'status']) &&
              data.keys().hasOnly([
@@ -176,71 +180,30 @@ service cloud.firestore {
              data.slug is string && data.slug.size() > 0 && data.slug.size() <= 200 && data.slug.matches('^[a-z0-9-]+$') &&
              data.organization is string && data.organization.size() > 0 && data.organization.size() <= 200 &&
              data.deadline is string && data.deadline.size() <= 64 &&
-             (!('publishedAt' in data) || data.publishedAt == null || (data.publishedAt is string && data.publishedAt.size() <= 64)) &&
              data.category in ['Jobs', 'Scholarships', 'Tenders', 'Others'] &&
              data.description is string && data.description.size() <= 100000 &&
              data.status in ['active', 'draft', 'expired'] &&
-             (!('authorId' in data) || data.authorId == null || (data.authorId is string && data.authorId.size() <= 128)) &&
-             (!('location' in data) || data.location == null || (data.location is string && data.location.size() <= 200)) &&
-             (!('subCategory' in data) || data.subCategory == null || (data.subCategory is string && data.subCategory.size() <= 100)) &&
-             (!('type' in data) || data.type == null || (data.type is string && data.type.size() <= 100)) &&
-             (!('employmentType' in data) || data.employmentType == null || (data.employmentType is string && data.employmentType.size() <= 100)) &&
-             (!('department' in data) || data.department == null || (data.department is string && data.department.size() <= 150)) &&
-             (!('vacancies' in data) || data.vacancies == null || (data.vacancies is int && data.vacancies >= 1 && data.vacancies <= 10000)) &&
-             (!('experienceRequired' in data) || data.experienceRequired == null || (data.experienceRequired is string && data.experienceRequired.size() <= 200)) &&
-             (!('educationRequired' in data) || data.educationRequired == null || (data.educationRequired is string && data.educationRequired.size() <= 300)) &&
-             (!('salary' in data) || data.salary == null || (data.salary is string && data.salary.size() <= 100)) &&
-             (!('salaryCurrency' in data) || data.salaryCurrency == null || (data.salaryCurrency is string && data.salaryCurrency.size() <= 16)) &&
-             (!('summary' in data) || data.summary == null || (data.summary is string && data.summary.size() <= 1000)) &&
-             (!('responsibilities' in data) || data.responsibilities == null || (data.responsibilities is string && data.responsibilities.size() <= 50000)) &&
-             (!('qualifications' in data) || data.qualifications == null || (data.qualifications is string && data.qualifications.size() <= 50000)) &&
-             (!('preferredQualifications' in data) || data.preferredQualifications == null || (data.preferredQualifications is string && data.preferredQualifications.size() <= 50000)) &&
-             (!('requirements' in data) || data.requirements == null || (data.requirements is string && data.requirements.size() <= 50000)) &&
-             (!('skills' in data) || data.skills == null || (data.skills is string && data.skills.size() <= 50000)) &&
-             (!('benefits' in data) || data.benefits == null || (data.benefits is string && data.benefits.size() <= 50000)) &&
-             (!('applicationInstructions' in data) || data.applicationInstructions == null || (data.applicationInstructions is string && data.applicationInstructions.size() <= 50000)) &&
-             (!('applicationMethod' in data) || data.applicationMethod == null || (data.applicationMethod is string && data.applicationMethod.size() <= 100)) &&
-             (!('applyUrl' in data) || data.applyUrl == null || (data.applyUrl is string && data.applyUrl.size() <= 2000)) &&
-             (!('applyEmail' in data) || data.applyEmail == null || (data.applyEmail is string && data.applyEmail.size() <= 150)) &&
-             (!('downloadUrl' in data) || data.downloadUrl == null || (data.downloadUrl is string && data.downloadUrl.size() <= 2000)) &&
-             (!('organizationLogo' in data) || data.organizationLogo == null || (data.organizationLogo is string && data.organizationLogo.size() <= 2000)) &&
-             (!('coverImageUrl' in data) || data.coverImageUrl == null || (data.coverImageUrl is string && data.coverImageUrl.size() <= 2000)) &&
-             (!('galleryImages' in data) || data.galleryImages == null || isValidUrlList(data.galleryImages)) &&
-             (!('relatedOpportunityIds' in data) || data.relatedOpportunityIds == null || (data.relatedOpportunityIds is list && data.relatedOpportunityIds.size() <= 10 && (data.relatedOpportunityIds.size() == 0 || data.relatedOpportunityIds[0] is string))) &&
-             (!('seoTitle' in data) || data.seoTitle == null || (data.seoTitle is string && data.seoTitle.size() <= 120)) &&
-             (!('seoDescription' in data) || data.seoDescription == null || (data.seoDescription is string && data.seoDescription.size() <= 250)) &&
-             (!('seoKeywords' in data) || data.seoKeywords == null || (data.seoKeywords is string && data.seoKeywords.size() <= 300)) &&
-             (!('institution' in data) || data.institution == null || (data.institution is string && data.institution.size() <= 200)) &&
-             (!('country' in data) || data.country == null || (data.country is string && data.country.size() <= 100)) &&
-             (!('scholarshipType' in data) || data.scholarshipType == null || (data.scholarshipType is string && data.scholarshipType.size() <= 100)) &&
-             (!('requiredDocuments' in data) || data.requiredDocuments == null || (data.requiredDocuments is string && data.requiredDocuments.size() <= 20000)) &&
-             (!('tenderRef' in data) || data.tenderRef == null || (data.tenderRef is string && data.tenderRef.size() <= 100)) &&
-             (!('issuingOrg' in data) || data.issuingOrg == null || (data.issuingOrg is string && data.issuingOrg.size() <= 200)) &&
-             (!('submissionInstructions' in data) || data.submissionInstructions == null || (data.submissionInstructions is string && data.submissionInstructions.size() <= 20000)) &&
-             (!('contactInfo' in data) || data.contactInfo == null || (data.contactInfo is string && data.contactInfo.size() <= 500)) &&
-             (!('verified' in data) || data.verified is bool) &&
-             (!('duration' in data) || data.duration == null || (data.duration is string && data.duration.size() <= 100)) &&
-             (!('eligibleApplicants' in data) || data.eligibleApplicants == null || (data.eligibleApplicants is string && data.eligibleApplicants.size() <= 300)) &&
-             (!('fundingAmount' in data) || data.fundingAmount == null || (data.fundingAmount is string && data.fundingAmount.size() <= 120)) &&
-             (!('views' in data) || data.views == null || (data.views is number && data.views >= 0)) &&
-             (!('clicks' in data) || data.clicks == null || (data.clicks is number && data.clicks >= 0)) &&
-             (!('createdAt' in data) || data.createdAt == null || (data.createdAt is string && data.createdAt.size() <= 64)) &&
-             (!('featured' in data) || data.featured is bool);
+             isOptStrVal(data.get('authorId', null), 128) &&
+             isOptStrVal(data.get('applyUrl', null), 2000) &&
+             isOptStrVal(data.get('downloadUrl', null), 2000) &&
+             isOptStrVal(data.get('organizationLogo', null), 2000) &&
+             isOptStrVal(data.get('coverImageUrl', null), 2000) &&
+             (data.get('vacancies', null) == null || (data.vacancies is int && data.vacancies >= 1 && data.vacancies <= 10000)) &&
+             (data.get('views', null) == null || (data.views is number && data.views >= 0)) &&
+             (data.get('clicks', null) == null || (data.clicks is number && data.clicks >= 0)) &&
+             (data.get('featured', null) == null || data.featured is bool) &&
+             (data.get('verified', null) == null || data.verified is bool) &&
+             (data.get('galleryImages', null) == null || isValidUrlList(data.galleryImages)) &&
+             (data.get('relatedOpportunityIds', null) == null || (data.relatedOpportunityIds is list && data.relatedOpportunityIds.size() <= 10 && (data.relatedOpportunityIds.size() == 0 || data.relatedOpportunityIds[0] is string)));
     }
 
     function isValidOpportunityUpdate(inData, exData) {
       return (inData.diff(exData).affectedKeys().hasOnly(['status']) && inData.status in ['active', 'draft', 'expired']) ||
              (inData.diff(exData).affectedKeys().hasOnly(['featured']) && inData.featured is bool) ||
              (inData.diff(exData).affectedKeys().hasOnly(['verified']) && inData.verified is bool) ||
-             (inData.diff(exData).affectedKeys().hasOnly(['subCategory']) && (inData.subCategory == null || (inData.subCategory is string && inData.subCategory.size() <= 100))) ||
+             (inData.diff(exData).affectedKeys().hasOnly(['subCategory']) && isOptStrVal(inData.get('subCategory', null), 100)) ||
              (inData.diff(exData).affectedKeys().hasOnly(['relatedOpportunityIds']) &&
-              (!('relatedOpportunityIds' in inData) || inData.relatedOpportunityIds == null || (inData.relatedOpportunityIds is list && inData.relatedOpportunityIds.size() <= 10 && (inData.relatedOpportunityIds.size() == 0 || inData.relatedOpportunityIds[0] is string)))) ||
-             (inData.diff(exData).affectedKeys().hasOnly(['organizationLogo', 'coverImageUrl', 'galleryImages', 'downloadUrl', 'description']) &&
-              (!('organizationLogo' in inData) || inData.organizationLogo == null || (inData.organizationLogo is string && inData.organizationLogo.size() <= 2000)) &&
-              (!('coverImageUrl' in inData) || inData.coverImageUrl == null || (inData.coverImageUrl is string && inData.coverImageUrl.size() <= 2000)) &&
-              (!('galleryImages' in inData) || inData.galleryImages == null || isValidUrlList(inData.galleryImages)) &&
-              (!('downloadUrl' in inData) || inData.downloadUrl == null || (inData.downloadUrl is string && inData.downloadUrl.size() <= 2000)) &&
-              (!('description' in inData) || (inData.description is string && inData.description.size() <= 100000))) ||
+              (inData.get('relatedOpportunityIds', null) == null || (inData.relatedOpportunityIds is list && inData.relatedOpportunityIds.size() <= 10 && (inData.relatedOpportunityIds.size() == 0 || inData.relatedOpportunityIds[0] is string)))) ||
              isValidOpportunity(inData);
     }
 
@@ -1011,6 +974,106 @@ service cloud.firestore {
                           request.auth.token.email is string &&
                           existing().email == request.auth.token.email.lower())
                        );
+    }
+
+    // Real-Time User Presence & Sessions (server-timestamped; zero secrets/tokens stored)
+    function isValidPresenceSummaryBase(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'state', 'lastLoginAt', 'lastActivityAt',
+               'lastHeartbeatAt', 'lastSeenAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'state', 'lastLoginAt', 'lastActivityAt',
+               'lastHeartbeatAt', 'lastSeenAt', 'currentDevice',
+               'currentBrowser', 'currentOs', 'currentPath', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId == userId &&
+             data.state in ['active', 'idle', 'offline'] &&
+             data.lastHeartbeatAt is timestamp && data.lastHeartbeatAt == request.time &&
+             data.lastSeenAt is timestamp && data.lastSeenAt == request.time &&
+             data.updatedAt is timestamp && data.updatedAt == request.time &&
+             data.lastLoginAt is timestamp &&
+             data.lastActivityAt is timestamp &&
+             (data.state != 'active' || data.lastActivityAt == request.time) &&
+             isOptStrVal(data.get('currentDevice', null), 80) &&
+             isOptStrVal(data.get('currentBrowser', null), 80) &&
+             isOptStrVal(data.get('currentOs', null), 80) &&
+             isOptStrVal(data.get('currentPath', null), 120);
+    }
+
+    function isValidPresenceSessionBase(data, userId, sessionId) {
+      return data.keys().hasAll([
+               'sessionId', 'userId', 'state', 'device', 'browser', 'os',
+               'currentPath', 'startedAt', 'lastActivityAt', 'lastHeartbeatAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'sessionId', 'userId', 'state', 'device', 'browser', 'os',
+               'currentPath', 'startedAt', 'lastActivityAt', 'lastHeartbeatAt', 'updatedAt'
+             ]) &&
+             data.sessionId is string && data.sessionId == sessionId &&
+             data.userId is string && data.userId == userId &&
+             data.state in ['active', 'idle', 'offline'] &&
+             data.device is string && data.device.size() <= 80 &&
+             data.browser is string && data.browser.size() <= 80 &&
+             data.os is string && data.os.size() <= 80 &&
+             data.currentPath is string && data.currentPath.size() <= 120 &&
+             data.startedAt is timestamp &&
+             data.lastActivityAt is timestamp &&
+             data.lastHeartbeatAt is timestamp && data.lastHeartbeatAt == request.time &&
+             data.updatedAt is timestamp && data.updatedAt == request.time &&
+             (data.state != 'active' || data.lastActivityAt == request.time);
+    }
+
+    match /userPresence/{userId} {
+      allow get: if isValidId(userId) && (
+        canManageUsers() ||
+        (isVerified() && request.auth.uid == userId)
+      );
+      allow list: if canManageUsers();
+      allow create: if isValidId(userId) &&
+                       isVerifiedActor() &&
+                       request.auth.uid == userId &&
+                       isValidPresenceSummaryBase(incoming(), userId) &&
+                       incoming().lastLoginAt == request.time &&
+                       incoming().lastActivityAt == request.time;
+      allow update: if isValidId(userId) &&
+                       isVerifiedActor() &&
+                       request.auth.uid == userId &&
+                       isValidPresenceSummaryBase(incoming(), userId) &&
+                       (incoming().lastLoginAt == existing().lastLoginAt || incoming().lastLoginAt == request.time) &&
+                       (incoming().lastActivityAt == existing().lastActivityAt || incoming().lastActivityAt == request.time);
+      allow delete: if isValidId(userId) && (
+        isSuperAdmin() ||
+        (canManageUsers() && hasDeleteFlag())
+      );
+
+      match /sessions/{sessionId} {
+        allow get: if isValidId(userId) && isValidId(sessionId) && (
+          canManageUsers() ||
+          (isVerified() && request.auth.uid == userId)
+        );
+        allow list: if isValidId(userId) && (
+          canManageUsers() ||
+          (isVerified() && request.auth.uid == userId)
+        );
+        allow create: if isValidId(userId) && isValidId(sessionId) &&
+                         isVerifiedActor() &&
+                         request.auth.uid == userId &&
+                         isValidPresenceSessionBase(incoming(), userId, sessionId) &&
+                         incoming().startedAt == request.time &&
+                         incoming().lastActivityAt == request.time;
+        allow update: if isValidId(userId) && isValidId(sessionId) &&
+                         isVerifiedActor() &&
+                         request.auth.uid == userId &&
+                         isValidPresenceSessionBase(incoming(), userId, sessionId) &&
+                         incoming().startedAt == existing().startedAt &&
+                         (incoming().lastActivityAt == existing().lastActivityAt || incoming().lastActivityAt == request.time);
+        allow delete: if isValidId(userId) && isValidId(sessionId) && (
+          (isVerified() && request.auth.uid == userId) ||
+          isSuperAdmin() ||
+          (canManageUsers() && hasDeleteFlag())
+        );
+      }
     }
   }
 }

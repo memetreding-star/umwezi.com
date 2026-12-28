@@ -16,6 +16,7 @@ import { invalidatePublicCache } from './publicData';
 import { getStoredLanguage, translate } from './i18n';
 import { deleteAssetByUrlDetailed } from './mediaUpload';
 import { removeAccountStatusIndex, removePhoneLookupEntry } from './phoneAuth';
+import { deleteUserPresenceData } from './presenceService';
 import type { CategoryItem, NewsItem, Opportunity, WebPage } from '../types';
 
 export type ActivityModule =
@@ -417,6 +418,7 @@ export async function cleanupDeletedUsersRelatedData(
 
     await removePhoneLookupEntry(u.phoneNumber).catch(() => {});
     await removeAccountStatusIndex(u.email, u.phoneNumber).catch(() => {});
+    await deleteUserPresenceData(u.id).catch(() => {});
   }
 
   await deleteUnreferencedMediaAssets(avatarUrls);

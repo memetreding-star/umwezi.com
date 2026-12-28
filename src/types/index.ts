@@ -163,6 +163,37 @@ export interface AdminUser {
   setupInviteSentAt?: string;
 }
 
+export type PresenceRawState = 'active' | 'idle' | 'offline';
+export type PresenceDisplayStatus = 'live' | 'active' | 'idle' | 'offline';
+
+export interface UserPresenceSession {
+  sessionId: string;
+  userId: string;
+  state: PresenceRawState;
+  device: string;
+  browser: string;
+  os: string;
+  currentPath: string;
+  startedAt?: unknown;
+  lastActivityAt?: unknown;
+  lastHeartbeatAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface UserPresence {
+  userId: string;
+  state: PresenceRawState;
+  lastLoginAt?: unknown;
+  lastActivityAt?: unknown;
+  lastHeartbeatAt?: unknown;
+  lastSeenAt?: unknown;
+  currentDevice?: string;
+  currentBrowser?: string;
+  currentOs?: string;
+  currentPath?: string;
+  updatedAt?: unknown;
+}
+
 export interface Subscriber {
   id: string;
   email: string;

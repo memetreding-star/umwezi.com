@@ -471,6 +471,44 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "message", "type", "read", "createdAt"]
+    },
+    "UserPresence": {
+      "title": "User Presence",
+      "description": "Server-timestamped real-time online/idle/offline presence summary per user (no secrets or tokens)",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "state": { "type": "string", "enum": ["active", "idle", "offline"] },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
+        "lastActivityAt": { "type": "string", "format": "date-time" },
+        "lastHeartbeatAt": { "type": "string", "format": "date-time" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "currentDevice": { "type": "string", "maxLength": 80 },
+        "currentBrowser": { "type": "string", "maxLength": 80 },
+        "currentOs": { "type": "string", "maxLength": 80 },
+        "currentPath": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "state", "lastLoginAt", "lastActivityAt", "lastHeartbeatAt", "lastSeenAt", "updatedAt"]
+    },
+    "UserPresenceSession": {
+      "title": "User Presence Session",
+      "description": "Per-tab or per-device active session metadata with server timestamps (no secrets or tokens)",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "state": { "type": "string", "enum": ["active", "idle", "offline"] },
+        "device": { "type": "string", "maxLength": 80 },
+        "browser": { "type": "string", "maxLength": 80 },
+        "os": { "type": "string", "maxLength": 80 },
+        "currentPath": { "type": "string", "maxLength": 120 },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "lastActivityAt": { "type": "string", "format": "date-time" },
+        "lastHeartbeatAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "userId", "state", "device", "browser", "os", "currentPath", "startedAt", "lastActivityAt", "lastHeartbeatAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -561,6 +599,14 @@
     "users/{userId}/notifications": {
       "schema": "UserNotification",
       "description": "Owner-isolated notifications subcollection"
+    },
+    "userPresence": {
+      "schema": "UserPresence",
+      "description": "Admin-readable, owner-writable real-time user presence summaries using server timestamps"
+    },
+    "userPresence/{userId}/sessions": {
+      "schema": "UserPresenceSession",
+      "description": "Per-tab/device presence sessions subcollection using server timestamps"
     }
   }
 }

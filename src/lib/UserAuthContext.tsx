@@ -15,6 +15,7 @@ import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { AdminUser, Opportunity, SavedOpportunity } from '../types';
 import { isStaffRole } from './authProfile';
 import { trackOpportunityAnalytics } from './opportunityUtils';
+import { flushPresenceBeforeSignOut, startPresenceTracker } from './presenceService';
 
 export interface UserAuthContextValue {
   user: User | null;
@@ -103,6 +104,7 @@ export function UserAuthProvider({ children }: { children: React.ReactNode }) {
     let savedUnsub: (() => void) | null = null;
     let appsUnsub: (() => void) | null = null;
     let notifsUnsub: (() => void) | null = null;
+    let presenceStop: (() => void) | null = null;
 
     const cleanupUserSubListeners = () => {
       if (savedUnsub) {
@@ -116,6 +118,10 @@ export function UserAuthProvider({ children }: { children: React.ReactNode }) {
       if (notifsUnsub) {
         notifsUnsub();
         notifsUnsub = null;
+      }
+      if (presenceStop) {
+        presenceStop();
+        presenceStop = null;
       }
     };
 
@@ -153,6 +159,9 @@ export function UserAuthProvider({ children }: { children: React.ReactNode }) {
             const p = { id: snap.id, ...snap.data() } as AdminUser;
             setProfile(p);
             if (p.status === 'active') {
+              if (!presenceStop) {
+                presenceStop = startPresenceTracker(fbUser.uid);
+              }
               if (!savedUnsub) {
                 savedUnsub = onSnapshot(
                   collection(db, 'users', fbUser.uid, 'savedOpportunities'),
@@ -346,6 +355,7 @@ export function UserAuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signOutUser = useCallback(async () => {
+    await flushPresenceBeforeSignOut().catch(() => {});
     await auth.signOut().catch(() => {});
     setProfile(null);
     setSavedList([]);

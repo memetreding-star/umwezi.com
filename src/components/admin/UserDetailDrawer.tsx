@@ -1,28 +1,42 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Activity,
   Check,
   CheckCircle2,
   Clock,
   Copy,
   Edit,
+  Globe,
   KeyRound,
+  Laptop,
   Lock,
   Mail,
   Phone,
   Send,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
+  Tablet,
   Trash2,
   X,
 } from 'lucide-react';
-import { AdminUser } from '../../types';
+import { AdminUser, UserPresence, UserPresenceSession } from '../../types';
 import { useLanguage } from '../../lib/LanguageContext';
 import { translateModuleLabel, translateRole, translateStatus } from '../../lib/i18n';
 import { isUserPasswordSetupDone, PRIMARY_SUPER_ADMIN_EMAIL } from '../../lib/userManagement';
+import {
+  aggregateUserSessions,
+  derivePresenceStatus,
+  formatLastSeenLabel,
+  toMillis,
+} from '../../lib/presence';
+import { subscribeUserSessions } from '../../lib/presenceService';
+import { PresenceBadge, PresenceDot } from './PresenceBadge';
 import { cn } from '../../lib/utils';
 
 interface UserDetailDrawerProps {
   user: AdminUser | null;
+  presence?: UserPresence | null;
   canEdit: boolean;
   canDelete: boolean;
   isSelf: boolean;
@@ -39,6 +53,7 @@ interface UserDetailDrawerProps {
 
 export function UserDetailDrawer({
   user,
+  presence,
   canEdit,
   canDelete,
   isSelf,
@@ -52,8 +67,11 @@ export function UserDetailDrawer({
   onSendPasswordReset,
   onDelete,
 }: UserDetailDrawerProps) {
-  const { t, language, formatDate } = useLanguage();
+  const { t, language, formatDate, formatNumber } = useLanguage();
   const [copiedField, setCopiedField] = useState<'email' | 'phone' | 'id' | null>(null);
+  const [sessions, setSessions] = useState<UserPresenceSession[]>([]);
+  const [sessionsLoaded, setSessionsLoaded] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
     if (!user) return;
@@ -68,11 +86,68 @@ export function UserDetailDrawer({
     setCopiedField(null);
   }, [user?.id]);
 
+  useEffect(() => {
+    if (!user?.id) {
+      setSessions([]);
+      setSessionsLoaded(false);
+      return;
+    }
+    setSessionsLoaded(false);
+    const unsub = subscribeUserSessions(
+      user.id,
+      (list) => {
+        setSessions(list);
+        setSessionsLoaded(true);
+      },
+      () => {
+        setSessions([]);
+        setSessionsLoaded(true);
+      }
+    );
+    return () => unsub();
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [user?.id]);
+
   if (!user) return null;
 
   const isPrimary = (user.email || '').trim().toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL;
   const passwordReady = isUserPasswordSetupDone(user);
   const initials = (user.displayName || user.email || 'U')[0].toUpperCase();
+
+  const aggregated = aggregateUserSessions(sessions, nowMs);
+  const summaryStatus = derivePresenceStatus(presence, nowMs);
+  const effectiveStatus = aggregated.activeSessionCount > 0 ? aggregated.status : summaryStatus;
+  const lastSeenMs =
+    aggregated.lastSeenMs ?? toMillis(presence?.lastSeenAt) ?? toMillis(presence?.lastHeartbeatAt);
+  const lastActivityMs =
+    aggregated.lastActivityMs ?? toMillis(presence?.lastActivityAt);
+  const lastLoginMs =
+    toMillis(presence?.lastLoginAt) ?? toMillis(user.lastLoginAt);
+  const lastSeenRelative = formatLastSeenLabel(effectiveStatus, lastSeenMs, nowMs, {
+    activeNow: t('admin.users.presence.activeNow'),
+    justNow: t('admin.users.presence.justNow'),
+    minutesAgo: (n) => t('admin.users.presence.minutesAgo', { count: formatNumber(n) }),
+    todayAt: (time) => t('admin.users.presence.todayAt', { time }),
+    yesterdayAt: (time) => t('admin.users.presence.yesterdayAt', { time }),
+    never: t('admin.users.neverLoggedIn'),
+  });
+
+  const currentDevice = aggregated.primarySession?.device || presence?.currentDevice || '';
+  const currentBrowser = aggregated.primarySession?.browser || presence?.currentBrowser || '';
+  const currentOs = aggregated.primarySession?.os || presence?.currentOs || '';
+  const currentPath = aggregated.primarySession?.currentPath || presence?.currentPath || '';
+
+  const DeviceIcon = (deviceName: string) => {
+    if (deviceName === 'Mobile') return Smartphone;
+    if (deviceName === 'Tablet') return Tablet;
+    return Laptop;
+  };
 
   const copyText = (field: 'email' | 'phone' | 'id', value: string) => {
     if (!value) return;
@@ -122,22 +197,28 @@ export function UserDetailDrawer({
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {/* Profile Banner */}
           <div className="flex items-start gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-[#083D91]/10 text-[#083D91] border border-slate-200 flex items-center justify-center font-extrabold text-xl shrink-0 overflow-hidden">
-              {user.avatarUrl ? (
-                <img
-                  src={user.avatarUrl}
-                  alt={user.displayName || user.email}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <span>{initials}</span>
-              )}
+            <div className="relative shrink-0">
+              <div className="w-16 h-16 rounded-2xl bg-[#083D91]/10 text-[#083D91] border border-slate-200 flex items-center justify-center font-extrabold text-xl overflow-hidden">
+                {user.avatarUrl ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.displayName || user.email}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span>{initials}</span>
+                )}
+              </div>
+              <span className="absolute -bottom-1 -right-1 p-0.5 bg-white rounded-full shadow-sm">
+                <PresenceDot status={effectiveStatus} size="md" />
+              </span>
             </div>
             <div className="min-w-0 flex-1 space-y-1.5">
               <h3 className="text-lg font-extrabold text-[#102B4E] break-words">
                 {user.displayName || t('common.notSpecified')}
               </h3>
               <div className="flex flex-wrap items-center gap-1.5">
+                <PresenceBadge status={effectiveStatus} />
                 <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#083D91]/10 text-[#083D91] text-[11px] font-bold">
                   {translateRole(language, user.role)}
                 </span>
@@ -157,6 +238,134 @@ export function UserDetailDrawer({
                   </span>
                 )}
               </div>
+            </div>
+          </div>
+
+          {/* Live Presence & Activity Panel */}
+          <div className="bg-slate-50 rounded-2xl border border-slate-200/80 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                <Activity size={12} className="text-[#083D91]" />
+                {t('admin.users.presence.drawerHeading')}
+              </p>
+              <span className="text-[11px] font-bold text-[#083D91]">
+                {t('admin.users.presence.activeSessionsCount', {
+                  count: formatNumber(aggregated.activeSessionCount),
+                })}
+              </span>
+            </div>
+
+            <dl className="grid grid-cols-1 gap-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-slate-500">{t('admin.users.presence.currentStatus')}</dt>
+                <dd>
+                  <PresenceBadge status={effectiveStatus} />
+                </dd>
+              </div>
+              <div className="flex items-start justify-between gap-2">
+                <dt className="text-slate-500">{t('admin.users.presence.colLastSeen')}</dt>
+                <dd className="text-right">
+                  <span className="font-semibold text-slate-800 block">{lastSeenRelative}</span>
+                  {lastSeenMs !== null && (
+                    <span className="text-[11px] text-slate-500 block">
+                      {formatDate(new Date(lastSeenMs).toISOString(), 'datetime')}
+                    </span>
+                  )}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-slate-500">{t('admin.users.presence.lastActivity')}</dt>
+                <dd className="font-semibold text-slate-700 text-right">
+                  {lastActivityMs !== null
+                    ? formatDate(new Date(lastActivityMs).toISOString(), 'datetime')
+                    : t('admin.users.neverLoggedIn')}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-slate-500">{t('admin.users.colLastLogin')}</dt>
+                <dd className="font-semibold text-slate-700 text-right">
+                  {lastLoginMs !== null
+                    ? formatDate(new Date(lastLoginMs).toISOString(), 'datetime')
+                    : t('admin.users.neverLoggedIn')}
+                </dd>
+              </div>
+              {(currentDevice || currentBrowser || currentOs) && (
+                <div className="flex items-start justify-between gap-2">
+                  <dt className="text-slate-500">{t('admin.users.presence.deviceInfo')}</dt>
+                  <dd className="text-right font-semibold text-slate-700">
+                    {[currentDevice, currentBrowser, currentOs].filter(Boolean).join(' · ')}
+                  </dd>
+                </div>
+              )}
+              {currentPath && (
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">{t('admin.users.presence.currentPage')}</dt>
+                  <dd className="font-mono text-[11px] text-slate-600 truncate max-w-[190px]" title={currentPath}>
+                    {currentPath}
+                  </dd>
+                </div>
+              )}
+            </dl>
+
+            {/* Active Sessions Breakdown */}
+            <div className="pt-2.5 border-t border-slate-200/70 space-y-2">
+              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                {t('admin.users.presence.sessionsListTitle')}
+              </p>
+              {!sessionsLoaded ? (
+                <p className="text-xs text-slate-400 animate-pulse">{t('common.loading')}</p>
+              ) : aggregated.liveSessions.length === 0 ? (
+                <p className="text-xs text-slate-500 italic">{t('admin.users.presence.noActiveSessions')}</p>
+              ) : (
+                <ul className="space-y-2">
+                  {aggregated.liveSessions.map((sess) => {
+                    const Icon = DeviceIcon(sess.device);
+                    const sessStatus = derivePresenceStatus(
+                      {
+                        state: sess.state,
+                        lastHeartbeatAt: sess.lastHeartbeatAt,
+                        lastActivityAt: sess.lastActivityAt,
+                        lastSeenAt: sess.updatedAt,
+                      },
+                      nowMs
+                    );
+                    const startedMs = toMillis(sess.startedAt);
+                    return (
+                      <li
+                        key={sess.sessionId}
+                        className="bg-white rounded-xl border border-slate-200/80 p-2.5 flex items-start gap-2.5"
+                      >
+                        <div className="w-8 h-8 rounded-lg bg-[#083D91]/10 text-[#083D91] flex items-center justify-center shrink-0 mt-0.5">
+                          <Icon size={15} />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-slate-800 truncate">
+                              {[sess.device, sess.browser].filter(Boolean).join(' · ')}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-600 shrink-0">
+                              <PresenceDot status={sessStatus} />
+                              {t(`admin.users.presence.${sessStatus}`)}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 truncate flex items-center gap-1">
+                            <Globe size={11} className="shrink-0 text-slate-400" />
+                            <span>{sess.os}</span>
+                            {sess.currentPath ? <span>· {sess.currentPath}</span> : null}
+                          </p>
+                          {startedMs !== null && (
+                            <p className="text-[10px] text-slate-400">
+                              {t('admin.users.presence.startedAt', {
+                                time: formatDate(new Date(startedMs).toISOString(), 'datetime'),
+                              })}
+                            </p>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
           </div>
 

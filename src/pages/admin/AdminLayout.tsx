@@ -37,6 +37,7 @@ import { doc, updateDoc } from 'firebase/firestore';
 import { AdminUser } from '../../types';
 import { ImageUploadField } from '../../components/admin/ImageUploadField';
 import { verifyAndSyncUserAccount, BOOTSTRAP_SUPER_ADMIN_EMAIL } from '../../lib/authProfile';
+import { flushPresenceBeforeSignOut } from '../../lib/presenceService';
 
 interface AdminAuthContextValue {
   userProfile: AdminUser | null;
@@ -282,6 +283,7 @@ export function AdminLayout() {
       sessionStorage.removeItem('rw_admin_login_logged');
     }
     await logActivity('auth', 'logout', 'Admin logged out');
+    await flushPresenceBeforeSignOut().catch(() => {});
     await auth.signOut();
     navigate('/');
   };

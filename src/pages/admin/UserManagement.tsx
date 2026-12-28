@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { db, auth, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { collection, getDocs, addDoc, doc, updateDoc } from 'firebase/firestore';
-import { AdminUser } from '../../types';
+import { AdminUser, PresenceDisplayStatus, UserPresence } from '../../types';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import {
   ShieldAlert,
@@ -36,6 +36,13 @@ import { DeleteConfirmModal } from '../../components/admin/DeleteConfirmModal';
 import { BulkActionBar, ActionFeedbackBanner, FeedbackState } from '../../components/admin/BulkActionBar';
 import { ImageUploadField } from '../../components/admin/ImageUploadField';
 import { UserDetailDrawer } from '../../components/admin/UserDetailDrawer';
+import { PresenceBadge, PresenceDot } from '../../components/admin/PresenceBadge';
+import {
+  derivePresenceStatus,
+  formatLastSeenLabel,
+  toMillis,
+} from '../../lib/presence';
+import { subscribeAllUserPresence } from '../../lib/presenceService';
 import { useLanguage } from '../../lib/LanguageContext';
 import { translateRole, translateStatus, translateModuleLabel } from '../../lib/i18n';
 import { useAdminAuth } from './AdminLayout';
@@ -105,6 +112,8 @@ export function UserManagement() {
   const actorCanDeleteUsers = canDeleteUsers(userProfile);
 
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [presenceMap, setPresenceMap] = useState<Map<string, UserPresence>>(() => new Map());
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
 
@@ -112,6 +121,7 @@ export function UserManagement() {
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [presenceFilter, setPresenceFilter] = useState<'all' | 'online' | PresenceDisplayStatus>('all');
   const [passwordFilter, setPasswordFilter] = useState<PasswordFilterOption>('all');
   const [sortBy, setSortBy] = useState<UserSortOption>('newest');
   const [currentPage, setCurrentPage] = useState(1);
@@ -168,8 +178,30 @@ export function UserManagement() {
   }, [hasAccess]);
 
   useEffect(() => {
+    if (!hasAccess) {
+      setPresenceMap(new Map());
+      return;
+    }
+    const unsub = subscribeAllUserPresence(
+      (nextMap) => {
+        setPresenceMap(nextMap);
+      },
+      () => {
+        setPresenceMap(new Map());
+      }
+    );
+    return () => unsub();
+  }, [hasAccess]);
+
+  useEffect(() => {
+    if (!hasAccess) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [hasAccess]);
+
+  useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, roleFilter, statusFilter, passwordFilter, sortBy]);
+  }, [searchTerm, roleFilter, statusFilter, presenceFilter, passwordFilter, sortBy]);
 
   useEffect(() => {
     if (!modalOpen && !inviteDialog) return;
@@ -193,22 +225,56 @@ export function UserManagement() {
 
   const statusCounts = useMemo(() => computeUserSummaryCounts(users), [users]);
 
-  const filteredUsers = useMemo(
-    () =>
-      filterAndSortUsers(users, {
-        searchTerm,
-        roleFilter,
-        statusFilter,
-        passwordFilter,
-        sortBy,
-      }),
-    [users, searchTerm, roleFilter, statusFilter, passwordFilter, sortBy]
-  );
+  const getUserPresenceStatus = (userId: string): PresenceDisplayStatus =>
+    derivePresenceStatus(presenceMap.get(userId), nowMs);
+
+  const getUserLastSeenText = (userId: string): { label: string; exact: string | null } => {
+    const p = presenceMap.get(userId);
+    const status = derivePresenceStatus(p, nowMs);
+    const lastSeenMs = toMillis(p?.lastSeenAt) ?? toMillis(p?.lastHeartbeatAt);
+    const label = formatLastSeenLabel(status, lastSeenMs, nowMs, {
+      activeNow: t('admin.users.presence.activeNow'),
+      justNow: t('admin.users.presence.justNow'),
+      minutesAgo: (n) => t('admin.users.presence.minutesAgo', { count: formatNumber(n) }),
+      todayAt: (time) => t('admin.users.presence.todayAt', { time }),
+      yesterdayAt: (time) => t('admin.users.presence.yesterdayAt', { time }),
+      never: t('admin.users.neverLoggedIn'),
+    });
+    const exact =
+      lastSeenMs !== null ? formatDate(new Date(lastSeenMs).toISOString(), 'datetime') : null;
+    return { label, exact };
+  };
+
+  const onlineUsersCount = useMemo(() => {
+    let count = 0;
+    for (const u of users) {
+      const s = derivePresenceStatus(presenceMap.get(u.id), nowMs);
+      if (s === 'live' || s === 'active') count += 1;
+    }
+    return count;
+  }, [users, presenceMap, nowMs]);
+
+  const filteredUsers = useMemo(() => {
+    const base = filterAndSortUsers(users, {
+      searchTerm,
+      roleFilter,
+      statusFilter,
+      passwordFilter,
+      sortBy,
+    });
+    if (presenceFilter === 'all') return base;
+    return base.filter((u) => {
+      const s = derivePresenceStatus(presenceMap.get(u.id), nowMs);
+      if (presenceFilter === 'online') return s === 'live' || s === 'active';
+      return s === presenceFilter;
+    });
+  }, [users, searchTerm, roleFilter, statusFilter, presenceFilter, passwordFilter, sortBy, presenceMap, nowMs]);
 
   const hasActiveFilters =
     Boolean(searchTerm.trim()) ||
     roleFilter !== 'all' ||
     statusFilter !== 'all' ||
+    presenceFilter !== 'all' ||
     passwordFilter !== 'all' ||
     sortBy !== 'newest';
 
@@ -216,6 +282,7 @@ export function UserManagement() {
     setSearchTerm('');
     setRoleFilter('all');
     setStatusFilter('all');
+    setPresenceFilter('all');
     setPasswordFilter('all');
     setSortBy('newest');
   };
@@ -1057,6 +1124,23 @@ export function UserManagement() {
               <UsersIcon size={13} />
               {t('admin.users.totalCountBadge', { count: formatNumber(statusCounts.total) })}
             </span>
+            <button
+              type="button"
+              onClick={() =>
+                setPresenceFilter((prev) => (prev === 'online' ? 'all' : 'online'))
+              }
+              className={cn(
+                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-bold transition-colors cursor-pointer',
+                presenceFilter === 'online'
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+              )}
+            >
+              <PresenceDot status={onlineUsersCount > 0 ? 'live' : 'offline'} />
+              {t('admin.users.presence.onlineCountBadge', {
+                count: formatNumber(onlineUsersCount),
+              })}
+            </button>
           </div>
           <p className="text-sm sm:text-base text-slate-500 mt-1">{t('admin.users.subtitle')}</p>
         </div>
@@ -1220,7 +1304,23 @@ export function UserManagement() {
             )}
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 xl:w-[680px] shrink-0">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 xl:w-[780px] shrink-0">
+            <select
+              value={presenceFilter}
+              onChange={(e) =>
+                setPresenceFilter(e.target.value as 'all' | 'online' | PresenceDisplayStatus)
+              }
+              aria-label={t('admin.users.presence.filterAll')}
+              className="min-h-[42px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:border-[#083D91]"
+            >
+              <option value="all">{t('admin.users.presence.filterAll')}</option>
+              <option value="online">{t('admin.users.presence.filterOnline')}</option>
+              <option value="live">{t('admin.users.presence.live')}</option>
+              <option value="active">{t('admin.users.presence.active')}</option>
+              <option value="idle">{t('admin.users.presence.idle')}</option>
+              <option value="offline">{t('admin.users.presence.offline')}</option>
+            </select>
+
             <select
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value)}
@@ -1351,6 +1451,8 @@ export function UserManagement() {
               const canEditRow = canModifyTargetUser(userProfile, user);
               const isPrimary = (user.email || '').toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL;
               const initials = (user.displayName || user.email || 'U')[0].toUpperCase();
+              const presenceStatus = getUserPresenceStatus(user.id);
+              const lastSeen = getUserLastSeenText(user.id);
 
               return (
                 <div key={user.id} className="p-4 space-y-3 hover:bg-slate-50/70 transition-colors">
@@ -1368,27 +1470,33 @@ export function UserManagement() {
                         }}
                         className="w-4 h-4 mt-1 rounded border-slate-300 text-[#083D91] disabled:opacity-30 flex-shrink-0"
                       />
-                      <div className="w-10 h-10 bg-[#083D91]/10 text-[#083D91] rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0 overflow-hidden border border-slate-200">
-                        {user.avatarUrl ? (
-                          <img
-                            src={user.avatarUrl}
-                            alt={user.displayName || user.email}
-                            className="w-full h-full object-cover"
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).style.display = 'none';
-                            }}
-                          />
-                        ) : (
-                          <span>{initials}</span>
-                        )}
+                      <div className="relative shrink-0">
+                        <div className="w-10 h-10 bg-[#083D91]/10 text-[#083D91] rounded-full flex items-center justify-center font-bold text-sm overflow-hidden border border-slate-200">
+                          {user.avatarUrl ? (
+                            <img
+                              src={user.avatarUrl}
+                              alt={user.displayName || user.email}
+                              className="w-full h-full object-cover"
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).style.display = 'none';
+                              }}
+                            />
+                          ) : (
+                            <span>{initials}</span>
+                          )}
+                        </div>
+                        <span className="absolute -bottom-0.5 -right-0.5 p-0.5 bg-white rounded-full shadow-sm">
+                          <PresenceDot status={presenceStatus} />
+                        </span>
                       </div>
                       <div className="min-w-0">
                         <button
                           type="button"
                           onClick={() => setDetailUser(user)}
-                          className="text-left text-sm font-bold text-[#102B4E] hover:text-[#083D91] truncate block max-w-full cursor-pointer"
+                          className="text-left text-sm font-bold text-[#102B4E] hover:text-[#083D91] inline-flex items-center gap-1.5 max-w-full cursor-pointer"
                         >
-                          {user.displayName || t('common.notSpecified')}
+                          <PresenceDot status={presenceStatus} />
+                          <span className="truncate">{user.displayName || t('common.notSpecified')}</span>
                         </button>
                         <p className="text-xs text-slate-600 break-all flex items-center gap-1 mt-0.5">
                           <Mail size={11} className="text-slate-400 shrink-0" />
@@ -1401,7 +1509,8 @@ export function UserManagement() {
                       </div>
                     </div>
                     <div className="flex flex-col items-end gap-1.5">
-                      {renderStatusBadge(user.status)}
+                      <PresenceBadge status={presenceStatus} onClick={() => setDetailUser(user)} />
+                      {user.status !== 'active' && renderStatusBadge(user.status)}
                       {renderPasswordBadge(user)}
                     </div>
                   </div>
@@ -1433,11 +1542,14 @@ export function UserManagement() {
                     <div className="grid grid-cols-2 gap-2 bg-slate-50/80 rounded-xl p-2.5 border border-slate-100">
                       <div>
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                          {t('admin.users.colRegistered')}
+                          {t('admin.users.presence.colLastSeen')}
                         </span>
-                        <span className="text-xs font-medium text-slate-700">
-                          {formatDate(user.createdAt, 'short', '—')}
+                        <span className="text-xs font-semibold text-slate-800 block">
+                          {lastSeen.label}
                         </span>
+                        {lastSeen.exact && (
+                          <span className="text-[10px] text-slate-400 block">{lastSeen.exact}</span>
+                        )}
                       </div>
                       <div>
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
@@ -1543,13 +1655,7 @@ export function UserManagement() {
             <tr className="bg-slate-50 border-b border-slate-200/70">
               <th className="w-10 px-4 py-4"></th>
               <th className="px-4 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                {t('admin.users.colFullName')}
-              </th>
-              <th className="px-4 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                {t('admin.users.colPhone')}
-              </th>
-              <th className="px-4 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                {t('admin.users.colEmail')}
+                {t('admin.users.presence.colUser')}
               </th>
               <th className="px-4 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
                 {t('admin.users.colRole')}
@@ -1558,13 +1664,13 @@ export function UserManagement() {
                 {t('admin.users.colStatus')}
               </th>
               <th className="px-4 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                {t('admin.users.presence.colLastSeen')}
+              </th>
+              <th className="px-4 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
                 {t('admin.users.colPasswordStatus')}
               </th>
               <th className="px-4 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
                 {t('admin.users.colRegistered')}
-              </th>
-              <th className="px-4 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                {t('admin.users.colLastLogin')}
               </th>
               <th className="px-4 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest text-right">
                 {t('admin.users.colActions')}
@@ -1577,6 +1683,8 @@ export function UserManagement() {
               const canEditRow = canModifyTargetUser(userProfile, user);
               const isPrimary = (user.email || '').toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL;
               const initials = (user.displayName || user.email || 'U')[0].toUpperCase();
+              const presenceStatus = getUserPresenceStatus(user.id);
+              const lastSeen = getUserLastSeenText(user.id);
 
               return (
                 <tr key={user.id} className="hover:bg-slate-50/70 transition-colors">
@@ -1597,47 +1705,45 @@ export function UserManagement() {
 
                   <td className="px-4 py-3.5">
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 bg-[#083D91]/10 text-[#083D91] rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0 overflow-hidden border border-slate-200">
-                        {user.avatarUrl ? (
-                          <img
-                            src={user.avatarUrl}
-                            alt={user.displayName || user.email}
-                            className="w-full h-full object-cover"
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).style.display = 'none';
-                            }}
-                          />
-                        ) : (
-                          <span>{initials}</span>
-                        )}
+                      <div className="relative shrink-0">
+                        <div className="w-9 h-9 bg-[#083D91]/10 text-[#083D91] rounded-full flex items-center justify-center font-bold text-xs overflow-hidden border border-slate-200">
+                          {user.avatarUrl ? (
+                            <img
+                              src={user.avatarUrl}
+                              alt={user.displayName || user.email}
+                              className="w-full h-full object-cover"
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).style.display = 'none';
+                              }}
+                            />
+                          ) : (
+                            <span>{initials}</span>
+                          )}
+                        </div>
+                        <span className="absolute -bottom-0.5 -right-0.5 p-0.5 bg-white rounded-full shadow-sm">
+                          <PresenceDot status={presenceStatus} />
+                        </span>
                       </div>
                       <div className="min-w-0">
                         <button
                           type="button"
                           onClick={() => setDetailUser(user)}
-                          className="text-left text-sm font-bold text-[#102B4E] hover:text-[#083D91] truncate max-w-[190px] block cursor-pointer"
+                          className="text-left text-sm font-bold text-[#102B4E] hover:text-[#083D91] inline-flex items-center gap-1.5 max-w-[240px] cursor-pointer"
                           title={t('admin.users.viewDetailsTooltip')}
                         >
-                          {user.displayName || t('common.notSpecified')}
+                          <PresenceDot status={presenceStatus} />
+                          <span className="truncate">{user.displayName || t('common.notSpecified')}</span>
                         </button>
+                        <p className="text-xs text-slate-600 break-all max-w-[240px]">{user.email}</p>
+                        {user.phoneNumber && (
+                          <p className="text-[11px] text-slate-500 inline-flex items-center gap-1">
+                            <Phone size={10} className="text-slate-400" />
+                            {user.phoneNumber}
+                          </p>
+                        )}
                         {renderPermissionsSummary(user)}
                       </div>
                     </div>
-                  </td>
-
-                  <td className="px-4 py-3.5 text-xs font-medium text-slate-600 whitespace-nowrap">
-                    {user.phoneNumber ? (
-                      <span className="inline-flex items-center gap-1.5">
-                        <Phone size={12} className="text-slate-400" />
-                        {user.phoneNumber}
-                      </span>
-                    ) : (
-                      <span className="text-slate-400">—</span>
-                    )}
-                  </td>
-
-                  <td className="px-4 py-3.5 text-xs font-medium text-slate-700 break-all max-w-[220px]">
-                    {user.email}
                   </td>
 
                   <td className="px-4 py-3.5">
@@ -1659,20 +1765,44 @@ export function UserManagement() {
                     </select>
                   </td>
 
-                  <td className="px-4 py-3.5">{renderStatusBadge(user.status)}</td>
+                  <td className="px-4 py-3.5">
+                    <div className="flex flex-col items-start gap-1">
+                      <PresenceBadge status={presenceStatus} onClick={() => setDetailUser(user)} />
+                      {user.status !== 'active' && renderStatusBadge(user.status)}
+                    </div>
+                  </td>
+
+                  <td className="px-4 py-3.5 text-xs whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => setDetailUser(user)}
+                      className="text-left group cursor-pointer"
+                      title={lastSeen.exact || t('admin.users.viewActivityTooltip')}
+                    >
+                      <span
+                        className={cn(
+                          'font-semibold block',
+                          presenceStatus === 'live' || presenceStatus === 'active'
+                            ? 'text-emerald-700'
+                            : presenceStatus === 'idle'
+                              ? 'text-amber-700'
+                              : 'text-slate-700'
+                        )}
+                      >
+                        {lastSeen.label}
+                      </span>
+                      {lastSeen.exact && (
+                        <span className="text-[11px] text-slate-400 group-hover:text-slate-600 block">
+                          {lastSeen.exact}
+                        </span>
+                      )}
+                    </button>
+                  </td>
 
                   <td className="px-4 py-3.5">{renderPasswordBadge(user)}</td>
 
                   <td className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
                     {formatDate(user.createdAt, 'short', '—')}
-                  </td>
-
-                  <td className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
-                    {user.lastLoginAt ? (
-                      formatDate(user.lastLoginAt, 'datetime')
-                    ) : (
-                      <span className="text-slate-400">{t('admin.users.neverLoggedIn')}</span>
-                    )}
                   </td>
 
                   <td className="px-4 py-3.5 text-right whitespace-nowrap">
@@ -2250,6 +2380,7 @@ export function UserManagement() {
       )}
       <UserDetailDrawer
         user={detailUser}
+        presence={detailUser ? presenceMap.get(detailUser.id) : null}
         canEdit={detailUser ? canModifyTargetUser(userProfile, detailUser) : false}
         canDelete={actorCanDeleteUsers}
         isSelf={Boolean(detailUser && detailUser.id === auth.currentUser?.uid)}
