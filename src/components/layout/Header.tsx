@@ -98,7 +98,7 @@ function mergeDynamicSubLinks(
 }
 
 import { useUserAuth } from '@/src/lib/UserAuthContext';
-import { Bell, Bookmark, Briefcase, LogIn, LogOut, LayoutDashboard, User as UserIcon, UserPlus } from 'lucide-react';
+import { Bell, Bookmark, Briefcase, LogOut, LayoutDashboard, User as UserIcon } from 'lucide-react';
 
 export function Navbar() {
   const navigate = useNavigate();
@@ -359,7 +359,7 @@ export function Navbar() {
               <Search size={19} />
             </button>
 
-            {isAuthenticated ? (
+            {isAuthenticated && (
               <div className="flex items-center gap-2">
                 <NavLink
                   to="/saved"
@@ -457,21 +457,6 @@ export function Navbar() {
                     </div>
                   )}
                 </div>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <NavLink
-                  to="/login"
-                  className="inline-flex items-center justify-center px-4 py-2 rounded-full border border-[#DCE5F2] bg-white hover:bg-[#EAF2FF] text-[#083D91] text-xs xl:text-[13px] font-bold transition-colors whitespace-nowrap"
-                >
-                  Login
-                </NavLink>
-                <NavLink
-                  to="/signup"
-                  className="inline-flex items-center justify-center px-4 py-2 rounded-full bg-[#083D91] hover:bg-[#062E6E] text-white text-xs xl:text-[13px] font-bold transition-colors whitespace-nowrap shadow-xs"
-                >
-                  Sign Up
-                </NavLink>
               </div>
             )}
           </div>
@@ -708,64 +693,43 @@ export function Navbar() {
                 <Search size={15} /> {t('nav.search')}
               </NavLink>
 
-              <div className="pt-4">
-                {isAuthenticated ? (
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2 text-xs font-bold text-slate-700 px-1">
-                      <UserIcon size={14} className="text-[#083D91]" />
-                      <span className="truncate">{displayUserName}</span>
-                    </div>
-                    <NavLink
-                      to="/profile"
-                      onClick={() => setMenuOpen(false)}
-                      className="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-[#0F2B5B] text-xs font-bold flex items-center justify-center gap-2"
-                    >
-                      <UserIcon size={14} />
-                      My Profile
-                    </NavLink>
-                    {isStaff && (
-                      <NavLink
-                        to="/admin"
-                        onClick={() => setMenuOpen(false)}
-                        className="w-full py-2.5 px-4 rounded-xl bg-[#EAF2FF] text-[#083D91] text-xs font-bold flex items-center justify-center gap-2"
-                      >
-                        <LayoutDashboard size={14} />
-                        Dashboard
-                      </NavLink>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        signOutUser();
-                      }}
-                      className="w-full py-2.5 px-4 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <LogOut size={14} />
-                      Sign Out
-                    </button>
+              {isAuthenticated && (
+                <div className="pt-4 space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-700 px-1">
+                    <UserIcon size={14} className="text-[#083D91]" />
+                    <span className="truncate">{displayUserName}</span>
                   </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2">
+                  <NavLink
+                    to="/profile"
+                    onClick={() => setMenuOpen(false)}
+                    className="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-[#0F2B5B] text-xs font-bold flex items-center justify-center gap-2"
+                  >
+                    <UserIcon size={14} />
+                    My Profile
+                  </NavLink>
+                  {isStaff && (
                     <NavLink
-                      to="/login"
+                      to="/admin"
                       onClick={() => setMenuOpen(false)}
-                      className="w-full py-2.5 px-3 rounded-xl border border-[#DCE5F2] bg-white text-[#083D91] text-xs font-bold flex items-center justify-center gap-1.5"
+                      className="w-full py-2.5 px-4 rounded-xl bg-[#EAF2FF] text-[#083D91] text-xs font-bold flex items-center justify-center gap-2"
                     >
-                      <LogIn size={14} />
-                      Login
+                      <LayoutDashboard size={14} />
+                      Dashboard
                     </NavLink>
-                    <NavLink
-                      to="/signup"
-                      onClick={() => setMenuOpen(false)}
-                      className="w-full py-2.5 px-3 rounded-xl bg-[#083D91] text-white text-xs font-bold flex items-center justify-center gap-1.5"
-                    >
-                      <UserPlus size={14} />
-                      Sign Up
-                    </NavLink>
-                  </div>
-                )}
-              </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      signOutUser();
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <LogOut size={14} />
+                    Sign Out
+                  </button>
+                </div>
+              )}
 
               <div className="flex gap-4 pt-3 text-xs text-slate-500">
                 <NavLink
