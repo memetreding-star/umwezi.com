@@ -439,7 +439,9 @@ function parseBearerToken(req: Request): string | null {
 
 const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const BOOTSTRAP_SUPER_ADMIN_EMAIL = 'memetreding@gmail.com';
-const AUTH_TOKEN_SECRET = process.env.AUTH_TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
+const AUTH_TOKEN_SECRET =
+  process.env.AUTH_TOKEN_SECRET ||
+  (process.env.VERCEL === '1' ? '' : crypto.randomBytes(32).toString('hex'));
 
 function normalizePhoneNumberServer(raw: string): string | null {
   if (!raw) return null;
@@ -526,6 +528,9 @@ function createSignedToken(
   payload: Omit<SignedSetupPayload, 'exp'>,
   ttlSeconds: number
 ): { token: string; expiresAt: string } {
+  if (!AUTH_TOKEN_SECRET) {
+    throw new Error('AUTH_TOKEN_SECRET must be configured for deployed API functions.');
+  }
   const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
   const fullPayload: SignedSetupPayload = { ...payload, exp };
   const encoded = Buffer.from(JSON.stringify(fullPayload), 'utf-8').toString('base64url');
@@ -539,6 +544,7 @@ function createSignedToken(
 function verifySignedToken(
   token: string
 ): { valid: true; payload: SignedSetupPayload } | { valid: false; reason: 'invalid' | 'expired' } {
+  if (!AUTH_TOKEN_SECRET) return { valid: false, reason: 'invalid' };
   if (!token || typeof token !== 'string') return { valid: false, reason: 'invalid' };
   const parts = token.split('.');
   if (parts.length !== 2) return { valid: false, reason: 'invalid' };
@@ -687,12 +693,10 @@ const uploadMiddleware = multer({
   },
 });
 
-async function startServer() {
+export async function createApp() {
   const app = express();
   app.set('trust proxy', 1);
   const isProd = process.env.NODE_ENV === 'production';
-  const port = process.env.PORT || 3000;
-
   app.use('/api/auth', express.json({ limit: '16kb' }));
 
   app.post('/api/auth/login', async (req: Request, res: ExpressResponse) => {
@@ -1958,16 +1962,30 @@ async function startServer() {
         next(e);
       }
     });
-  } else {
+  } else if (process.env.VERCEL !== '1') {
+    // The Vercel frontend is served by the static deployment; keep this fallback
+    // only for the standalone Express server.
     app.use(express.static(path.join(__dirname, 'dist')));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(__dirname, 'dist/index.html'));
     });
   }
 
-  httpServer.listen(port, () => {
-    console.log(`Server running at http://localhost:${port}`);
-  });
+  return { app, httpServer };
 }
 
-startServer();
+// Local development keeps the existing Express + Vite middleware workflow.
+// On Vercel, api/[...path].ts imports createApp() and handles requests directly.
+if (process.env.VERCEL !== '1') {
+  createApp()
+    .then(({ httpServer }) => {
+      const port = process.env.PORT || 3000;
+      httpServer.listen(port, () => {
+        console.log(`Server running at http://localhost:${port}`);
+      });
+    })
+    .catch((err) => {
+      console.error('Failed to start Umwezi server:', err);
+      process.exitCode = 1;
+    });
+}
